@@ -1,0 +1,132 @@
+From: Muse <muse@local>
+Date: 2026-12-02
+Subject: [PATCH] iOS port: touch injection API (patch zzz-404)
+
+ps2SetTouchPadState() (new header runtime/ps2_touch.h, so the widely-included
+ps2_pad.h - pulled in by ps2_runtime.h - is untouched): the touch overlay
+reports the held buttons (DualShock 2 packet bits, 1 = pressed) and the two
+stick axes (-1..1, 0 = centred) every frame. readState() ORs them into the
+finished pad packet - buttons into the active-low button word, a deflected
+touch stick overriding the gamepad/keyboard stick - BEFORE the QTE-hold
+(patches 53/58) and auto-QTE passes, so touch-held buttons get the same
+chord-holding treatment as the other devices. A centred touch stick leaves
+the other sticks alone. The state is atomic: the overlay runs on the
+present thread, the poll on the EE thread. With no touch input the state
+is zero and the injection is a no-op, so desktop behaviour is unchanged.
+
+diff --git a/PS2Recomp/ps2xRuntime/include/runtime/ps2_touch.h b/PS2Recomp/ps2xRuntime/include/runtime/ps2_touch.h
+new file mode 100644
+--- /dev/null
++++ b/PS2Recomp/ps2xRuntime/include/runtime/ps2_touch.h
+@@ -0,0 +1,36 @@
++#ifndef PS2_TOUCH_H
++#define PS2_TOUCH_H
++
++#include <cstdint>
++
++// GOW-Port (iOS): touch controls. The overlay (raylib touch, gs_host_present.cpp) reports the
++// held touch buttons and stick axes here every frame; ps2_pad.cpp ORs them into the polled
++// pad packet, so they get the same QTE-hold and auto-QTE treatment as the other devices.
++// Buttons are the DualShock 2 packet bits (1 = pressed): the same values as the PAD_*
++// constants in ps2_pad.cpp. Sticks are -1..1, 0 = centred; a centred stick does not override
++// the gamepad/keyboard sticks.
++enum Ps2TouchButton : uint16_t
++{
++    kTouchSelect = 0x0001u,
++    kTouchL3 = 0x0002u,
++    kTouchR3 = 0x0004u,
++    kTouchStart = 0x0008u,
++    kTouchUp = 0x0010u,
++    kTouchRight = 0x0020u,
++    kTouchDown = 0x0040u,
++    kTouchLeft = 0x0080u,
++    kTouchL2 = 0x0100u,
++    kTouchR2 = 0x0200u,
++    kTouchL1 = 0x0400u,
++    kTouchR1 = 0x0800u,
++    kTouchTriangle = 0x1000u,
++    kTouchCircle = 0x2000u,
++    kTouchCross = 0x4000u,
++    kTouchSquare = 0x8000u,
++};
++
++// Buttons held right now (Ps2TouchButton bits) and stick axes (-1..1, 0 = centred).
++// Called by the touch overlay every frame; the values are read by the pad poll.
++void ps2SetTouchPadState(uint16_t buttons, float leftX, float leftY, float rightX, float rightY);
++
++#endif
+diff --git a/PS2Recomp/ps2xRuntime/src/lib/ps2_pad.cpp b/PS2Recomp/ps2xRuntime/src/lib/ps2_pad.cpp
+--- a/PS2Recomp/ps2xRuntime/src/lib/ps2_pad.cpp
++++ b/PS2Recomp/ps2xRuntime/src/lib/ps2_pad.cpp
+@@ -1,10 +1,12 @@
+ #include "runtime/gow_menu_live.h"
+ #include <memory>
+ #include "runtime/ps2_pad.h"
++#include "runtime/ps2_touch.h"
+ #include "runtime/gow_qte_hold.h"
+ #include "runtime/gow_qte_prompt.h"
+ #include "ps2_host_backend.h"
+ #include <array>
++#include <atomic>
+ #include "runtime/gow_prompt_input.h"
+ #include <cstdio>
+ #include <cstdlib>
+@@ -38,6 +40,12 @@ namespace
+     constexpr uint16_t PAD_R2 = 0x0200u;
+     constexpr uint16_t PAD_L2 = 0x0100u;
+ 
++    // GOW-Port (iOS): touch state, written by the overlay thread (ps2SetTouchPadState) and
++    // read by the pad poll. Atomics: the overlay runs on the present thread, the poll on
++    // the EE thread.
++    std::atomic<uint16_t> s_touchButtons{0};
++    std::atomic<float> s_touchLeftX{0.0f}, s_touchLeftY{0.0f}, s_touchRightX{0.0f}, s_touchRightY{0.0f};
++
+     // GOW-Port: teclado y ratón configurables desde el lanzador. TOBIICHI_TECLAS="accion=codigo,codigo;..." con códigos
+     // de tecla de raylib (los de GLFW, por posición física) y 1000 + botón para el ratón (1000 izquierdo, 1001
+     // derecho, 1002 central, 1003/1004 laterales). Mayúsculas, Ctrl y Alt izquierdos valen también por los derechos.
+@@ -591,6 +599,27 @@ bool PSPadBackend::readState(int /*port*/, int /*slot*/, uint8_t *data, size_t s
+             clearBit(PAD_SELECT);
+     }
+ 
++    // GOW-Port (iOS): touch controls. Held buttons are OR'd into the finished button word
++    // (active-low in the packet, so pressed bits are cleared) and a deflected touch stick
++    // overrides the gamepad/keyboard stick, so touch gets the same QTE-hold (patches 53/58)
++    // and auto-QTE treatment as the other devices. A centred touch stick leaves the other
++    // sticks alone.
++    btns &= ~s_touchButtons.load(std::memory_order_relaxed);
++    const float touchLx = s_touchLeftX.load(std::memory_order_relaxed);
++    const float touchLy = s_touchLeftY.load(std::memory_order_relaxed);
++    const float touchRx = s_touchRightX.load(std::memory_order_relaxed);
++    const float touchRy = s_touchRightY.load(std::memory_order_relaxed);
++    if (touchLx != 0.0f || touchLy != 0.0f)
++    {
++        data[6] = static_cast<uint8_t>(128 + touchLx * 127);
++        data[7] = static_cast<uint8_t>(128 + touchLy * 127);
++    }
++    if (touchRx != 0.0f || touchRy != 0.0f)
++    {
++        data[4] = static_cast<uint8_t>(128 + touchRx * 127);
++        data[5] = static_cast<uint8_t>(128 + touchRy * 127);
++    }
++
+     // gow-native-pc: hold instead of mashing (GOW_QTE_HOLD), on the finished button word, so it works the same with a
+     // controller, with the configurable keyboard and with the fixed layouts
+     const bool moving = data[4] < 96 || data[4] > 160 || data[5] < 96 || data[5] > 160 ||
+@@ -646,6 +675,17 @@ void PSPadBackend::applyRumble(bool refresh)
+ #endif
+ }
+ 
++// GOW-Port (iOS): touch controls. The overlay reports the held buttons and stick axes
++// every frame; readState ORs them into the polled packet (see the injection there).
++void ps2SetTouchPadState(uint16_t buttons, float leftX, float leftY, float rightX, float rightY)
++{
++    s_touchButtons.store(buttons, std::memory_order_relaxed);
++    s_touchLeftX.store(leftX, std::memory_order_relaxed);
++    s_touchLeftY.store(leftY, std::memory_order_relaxed);
++    s_touchRightX.store(rightX, std::memory_order_relaxed);
++    s_touchRightY.store(rightY, std::memory_order_relaxed);
++}
++
+ int gowPromptGamepad()
+ {
+     const int slot = gow_prompt::activeSlot.load(std::memory_order_relaxed);
