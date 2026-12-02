@@ -1,0 +1,147 @@
+iOS entry: ps2_ios_runtime.cpp (new) + main() boot body as ps2_run_boot().
+
+The Swift launcher is the app (UIApplicationMain), so the runner cannot be an executable with
+main(): main()'s boot body becomes ps2_run_boot(path), shared by desktop main() and the iOS entry.
+ps2_ios_run(bootElfPath) — the C entry the launcher calls — chdirs to the disc folder (the CD root:
+ELF, PAKs, IRX, memory card), forces RAM presentation (no host-context sharing on iOS; the GS has
+its own ANGLE context) and defaults the internal scale to 1x (2.5 GB cap) unless the launcher set
+one. The game loop runs on the main thread and ends the process with _Exit when the game quits,
+like desktop main(); returning to the launcher needs a clean shutdown path and is future work.
+
+diff --git a/PS2Recomp/ps2xRuntime/src/lib/ps2_ios_runtime.cpp b/PS2Recomp/ps2xRuntime/src/lib/ps2_ios_runtime.cpp
+new file mode 100644
+--- /dev/null
++++ b/PS2Recomp/ps2xRuntime/src/lib/ps2_ios_runtime.cpp
+@@ -0,0 +1,36 @@
++// GOW-Port (iOS): entry point the Swift launcher calls. The launcher is the app
++// (UIApplicationMain); the game loop runs on the main thread and ends the process with _Exit when
++// the game quits, like desktop main(). The launcher passes the guest ELF path inside the Documents
++// disc folder.
++#include <TargetConditionals.h>
++
++#if TARGET_OS_IPHONE
++
++#include <cstdlib>
++#include <filesystem>
++#include <iostream>
++
++int ps2_run_boot(const std::filesystem::path &path); // src/main.cpp
++
++extern "C" int ps2_ios_run(const char *bootElfPath)
++{
++    if (!bootElfPath || !bootElfPath[0])
++    {
++        std::cerr << "[ios] ps2_ios_run: no boot ELF path" << std::endl;
++        return 1;
++    }
++    const std::filesystem::path elfPath(bootElfPath);
++    // The disc folder is the CD root (ELF, PAKs, IRX, memory card all live here); run from it so
++    // relative paths resolve the same way they do on desktop.
++    std::error_code ec;
++    std::filesystem::current_path(elfPath.parent_path(), ec);
++    if (ec)
++        std::cerr << "[ios] could not chdir to the disc folder: " << ec.message() << std::endl;
++    // RAM presentation: no host-context sharing on iOS (the GS has its own ANGLE context).
++    setenv("PS2X_GS_DIRECT_PRESENT", "0", 1);
++    // First build: internal scale 1x unless the launcher set one (2.5 GB memory cap on a 4 GB phone).
++    setenv("PS2X_GS_HW_SCALE", "1", 0);
++    return ps2_run_boot(elfPath);
++}
++
++#endif // TARGET_OS_IPHONE
+diff --git a/PS2Recomp/ps2xRuntime/src/main.cpp b/PS2Recomp/ps2xRuntime/src/main.cpp
+--- a/PS2Recomp/ps2xRuntime/src/main.cpp
++++ b/PS2Recomp/ps2xRuntime/src/main.cpp
+@@ -128,24 +128,6 @@ namespace
+                                std::abort(); });
+     }
+ 
+-    std::string normalizeGameId(const std::string &folderName)
+-    {
+-        std::string result = folderName;
+-
+-        size_t underscore = result.find('_');
+-        if (underscore != std::string::npos)
+-            result[underscore] = '-';
+-
+-        size_t dot = result.find('.');
+-        if (dot != std::string::npos)
+-            result.erase(dot, 1);
+-
+-        std::ranges::transform(result, result.begin(), [](unsigned char character)
+-                               { return static_cast<char>(std::toupper(character)); });
+-
+-        return result;
+-    }
+-
+     std::filesystem::path getExecutablePath(int argc, char *argv[])
+     {
+         if (argc >= 2 && argv[1] && argv[1][0] != '\0')
+@@ -204,17 +186,34 @@ namespace
+     }
+ }
+ 
+-int main(int argc, char *argv[])
++// GOW-Port (iOS): the game's boot id, shared by main() and the iOS entry (ps2_ios_runtime.cpp).
++std::string normalizeGameId(const std::string &folderName)
++{
++    std::string result = folderName;
++
++    size_t underscore = result.find('_');
++    if (underscore != std::string::npos)
++        result[underscore] = '-';
++
++    size_t dot = result.find('.');
++    if (dot != std::string::npos)
++        result.erase(dot, 1);
++
++    std::ranges::transform(result, result.begin(), [](unsigned char character)
++                           { return static_cast<char>(std::toupper(character)); });
++
++    return result;
++}
++
++// GOW-Port (iOS): boot the game from an already-resolved ELF path. Shared by desktop main() and
++// the iOS entry (ps2_ios_runtime.cpp); returns only on error (the game loop ends the process
++// with _Exit when the game quits).
++int ps2_run_boot(const std::filesystem::path &pathObj)
+ {
+-#if defined(__ANDROID__)
+-    redirectStdioToLogcat();
+-#endif
+     setupTerminateLogger();
+ 
+     try
+     {
+-        std::filesystem::path pathObj = getExecutablePath(argc, argv);
+-
+         std::string filePathStr = pathObj.string();
+         std::string elfName = pathObj.filename().string();
+         std::string normalizedId = normalizeGameId(elfName);
+@@ -296,3 +295,26 @@ int main(int argc, char *argv[])
+     std::cerr.flush();
+     std::_Exit(1);
+ }
++
++int main(int argc, char *argv[])
++{
++#if defined(__ANDROID__)
++    redirectStdioToLogcat();
++#endif
++    try
++    {
++        return ps2_run_boot(getExecutablePath(argc, argv));
++    }
++    catch (const std::exception &e)
++    {
++        std::cerr << "[main] fatal exception: " << e.what() << std::endl;
++    }
++    catch (...)
++    {
++        std::cerr << "[main] fatal exception: unknown" << std::endl;
++    }
++
++    std::cout.flush();
++    std::cerr.flush();
++    std::_Exit(1);
++}
