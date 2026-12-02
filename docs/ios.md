@@ -32,14 +32,24 @@ desktop chain). Nothing here touches the desktop build.
     optional. `glBufferStorage` was already optional (patch 47).
   - **`glTextureBarrier` does not exist on ANGLE/Metal at any version**
     (desktop GL 4.5 / `GL_ARB_texture_barrier`; in ES only the `NV` extension).
-    The 5 call sites in `gs_hw_backend.cpp` use a pass-split fallback instead:
-    unbind + rebind the current FBO (ends ANGLE's Metal render encoder) +
-    `glFlush`, when the real barrier pointer is null.
+    The 7 call sites in `gs_hw_backend.cpp` (channel shuffle, the draw batch's
+    destination bind, its texture-from-target and reinterpret-source checks,
+    and the 3 COLCLAMP=0 wrap-group barriers) go through
+    `textureBarrierFallback()`: the real barrier on desktop GL, and on iOS a
+    pass-split — unbind + rebind the current FBO (ends ANGLE's Metal render
+    encoder) + `glFlush`, when the real barrier pointer is null.
   - **Presentation is RAM readback** (`ReadPixels` → raylib texture), the path
     the code already takes when shared presentation is off. No host-context
     sharing on iOS (`CaptureHostContext` is a no-op); the GS context is a
-    standalone ANGLE EGL context (surfaceless, no window surface — the GS
+    standalone ANGLE EGL context (16x16 pbuffer, no window surface — the GS
     renders offscreen into FBOs).
+  - **GS shaders are rewritten to GLSL ES 3.00** (`#version 430 core` ->
+    `#version 300 es` + highp precision, in `BuildRasterProgram`), and the
+    dual-source second output is emulated in-shader: ANGLE/Metal does not
+    advertise `GL_EXT_blend_func_extended`, so draws whose blend factor is
+    the source alpha (C = As) mix with the destination in the fragment shader
+    (`uInShaderBlend`) and the fixed-function blend becomes a replace. The
+    soft-blend path was already fully in-shader and is unchanged.
   - Internal scale **1x** for the first build (`PS2X_GS_HW_SCALE=1`).
 - **VU1:** AOT native blocks (`vu1n_gen.py`) + interpreter. The x64 JIT patches
   (18/20/27/51) are guarded by `#if defined(__x86_64__) || defined(_M_X64)`
@@ -59,18 +69,43 @@ desktop chain). Nothing here touches the desktop build.
   fork) and reassembles the prepared disc folder. The ISO itself is never in
   the app; the runner boots the extracted folder (`DiscSource::openExtracted`).
 
-## Build (CI, `ios.yml`)
+## Build (CI, `ios.yml`, `tools/pipeline/ios.py`)
 
-Two configures, like the Linux pipeline but split by toolchain:
+Pipeline `tools/pipeline/ios.py` (macOS arm64 only; same output protocol as
+`linux.py`). Stages, in order: `tools, fetch, data, angle, sdl2, vu1disc,
+configure-host, vu1gen, recomp, sync, configure-ios, build-ios, launcher,
+ipa`. A data-free `runtime-check` stage (configure-ios + build `ps2_runtime`,
+no disc) runs on every push/PR touching the iOS files; the full build runs
+only on manual `workflow_dispatch` (input `full: true`) because it downloads
+8.5 GiB and takes hours.
 
-1. **Host** (macOS arm64, native): fetch runtime + apply patches, build
-   `ps2xRecomp`, run the recompile step against the prepared disc, sync the
-   generated code. The recompiler is a host tool; it never runs on the phone.
+1. **Host** (macOS arm64, native): fetch runtime + apply patches, build the
+   VU1 generator (`ps2x_vu1_generator`) and run it + `vu1n_gen.py` to produce
+   the pregenerated VU1 C++ (`vu1_generado/programa{0..12}.cpp`,
+   `vu1n_generado/vu1n_part{0..5}.cpp` + `vu1n_fast{0..5}.cpp`), build
+   `ps2_recomp`, run the recompile step against the prepared disc, sync the
+   generated code. The recompiler and the VU1 generator are host tools; they
+   never run on the phone. The host build does NOT build the macOS game.
 2. **iOS** (`CMAKE_SYSTEM_NAME=iOS`, arm64, Xcode toolchain): build
-   `ps2_runtime` + `ps2EntryRunner` (static lib) with raylib/SDL2 + ANGLE.
-3. `xcodebuild` the Swift launcher app, linking the static lib + ANGLE
-   XCFrameworks; package the unsigned IPA; verify (Payload/<app>.app,
-   bundle id, unsigned, 0 personal identifiers); deliver privately.
+   `ps2_runtime` + `ps2EntryRunner` (static lib) with raylib/SDL2 + ANGLE,
+   debug UI and all logs off, VU1 from the pregenerated dir.
+3. `xcodebuild` the Swift launcher app (`ios/Launcher/GodOfWar.xcodeproj`,
+   scheme `GodOfWar`, bundle id `io.github.gow-native.ios`), linking the
+   static libs via the `GOW_LIB_DIRS` build setting and the ANGLE XCFrameworks
+   via `ANGLE_DIR`; package the unsigned IPA; verify (Payload/<app>.app,
+   bundle id, unsigned, ANGLE frameworks embedded, no game data in the
+   bundle, 0 personal identifiers); deliver privately.
+
+Pinned dependencies (verified 2026-12-02):
+- ANGLE `angle-5b05c5b` (jeremyfa/build-angle): `angle-ios-universal.zip`,
+  5,233,863 B, SHA-256
+  `a37573e5b86111e6f9e1affdc47ed756130239457aef83c9607158dc69a07ef1`,
+  commit `5b05c5b672b7ef704b7fd0495ff4d16c2e99815c`.
+- SDL2 `release-2.32.10`: `SDL2-2.32.10.tar.gz`, 7,630,262 B, SHA-256
+  `5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165`.
+- `GAME_DATA_TOKEN`: fine-grained PAT, read on
+  `kin137069-lgtm/gow-native-ios-data`, repository secret on the fork.
+  The user creates it himself (same pattern as Luigi/Minish Cap).
 
 ## Patches (zzz-40x, in order)
 
@@ -82,7 +117,7 @@ Two configures, like the Linux pipeline but split by toolchain:
 - `zzz-402-ios-gs-angle.patch` — `gs_gl.cpp`: ANGLE EGL context (16x16 pbuffer,
   ES 3.0), ES 3.0 loader (3.1-only functions optional), no host capture.
 - `zzz-403-ios-texture-barrier.patch` — `gs_hw_backend.cpp`: pass-split
-  fallback at the 5 `TextureBarrier` sites.
+  fallback (`textureBarrierFallback`) at all 7 `TextureBarrier` sites.
 - `zzz-404-ios-touch-pad.patch` — `ps2_pad.cpp`: touch injection API.
 - `zzz-405-ios-shader-es.patch` — `gs_shader_program.h` + `gs_hw_backend.cpp`:
   GS shaders on ES 3.00 (`#version 430 core` -> `#version 300 es`, dual-source
@@ -98,9 +133,10 @@ Two configures, like the Linux pipeline but split by toolchain:
 2. raylib/SDL2 on iOS inside a Swift app (SDL window creation from UIKit,
    main-thread rules) — same shape as BlueWake/LM, but unverified for this
    runtime until the first CI build + device test.
-3. ANGLE ES 3.0 retarget — the loader changes are audited (see above), but
-   the GS backend's shader code is GLSL 430 on desktop; what GLSL version
-   the GS shaders need on ES 3.0 (GLSL ES 3.00) is the next thing to check
-   if the first render is black.
+3. ANGLE ES 3.0 retarget — the loader and shader changes are done (patches
+   402/403/405), but only a device run proves the ES 3.00 shaders compile on
+   ANGLE/Metal and the in-shader blend matches the dual-source result.
 4. Performance on A13 — desktop 60 fps does not transfer; start at 1x and
    measure.
+5. `GAME_DATA_TOKEN` is not set yet — the user must create it before the
+   first full CI run (the data-free runtime check does not need it).

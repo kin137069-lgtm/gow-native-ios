@@ -1,0 +1,80 @@
+name: Experimental iOS build
+# The data-free runtime check runs on every push/PR touching the iOS files:
+# it validates that the runtime (with the iOS patches) compiles for iOS arm64
+# without needing the game data. The full build (8.5 GiB download, host
+# recompile, VU1 generation, iOS game build, Swift launcher, unsigned IPA)
+# runs only on manual dispatch: it needs the GAME_DATA_TOKEN secret (a
+# fine-grained PAT with read access to the private data repo
+# kin137069-lgtm/gow-native-ios-data, added as a repository secret named
+# GAME_DATA_TOKEN on this fork) and takes hours. See docs/ios.md.
+on:
+  push:
+    paths:
+      - 'ios/**'
+      - 'tools/pipeline/ios.py'
+      - 'engine/patches/zzz-40*.patch'
+      - 'docs/ios.md'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'tools/pipeline/ios.py'
+      - 'engine/patches/zzz-40*.patch'
+      - 'docs/ios.md'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+    inputs:
+      full:
+        description: 'Run the full build (needs GAME_DATA_TOKEN; downloads 8.5 GiB of game data)'
+        required: false
+        default: false
+        type: boolean
+jobs:
+  runtime-check:
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Native dependencies
+        run: |
+          brew install cmake ninja || true
+          python3 --version
+      - name: Pipeline regression tests
+        run: |
+          python3 -m py_compile tools/pipeline/ios.py
+          python3 -I tools/test/pipeline_tests.py
+      - name: Runtime library (iOS, no game data)
+        run: python3 tools/pipeline/ios.py --stages tools,fetch,angle,sdl2,runtime-check --jobs 2
+  full:
+    if: github.event_name == 'workflow_dispatch' && inputs.full
+    runs-on: macos-15
+    timeout-minutes: 360
+    env:
+      PYTHONUNBUFFERED: '1'
+      GAME_DATA_TOKEN: ${{ secrets.GAME_DATA_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Native dependencies
+        run: |
+          brew install cmake ninja || true
+          python3 --version
+      - name: Pipeline regression tests
+        run: |
+          python3 -m py_compile tools/pipeline/ios.py
+          python3 -I tools/test/pipeline_tests.py
+      - name: Full build (host recompile + VU1 + iOS + launcher + IPA)
+        run: python3 tools/pipeline/ios.py --jobs 2
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: GodOfWar-unsigned-ipa
+          path: |
+            data/build-ios/ipa/GodOfWar-unsigned.ipa
+            data/build-ios/ipa/manifest.json
+          retention-days: 7
