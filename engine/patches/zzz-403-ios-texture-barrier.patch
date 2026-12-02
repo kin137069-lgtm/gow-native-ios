@@ -1,0 +1,108 @@
+From: Muse <muse@local>
+Date: 2026-12-02
+Subject: [PATCH] iOS port: TextureBarrier pass-split fallback (patch zzz-403)
+
+ANGLE/Metal has no glTextureBarrier at any version (desktop GL 4.5 /
+ARB_texture_barrier; in ES only GL_NV_texture_barrier, which ANGLE/Metal
+does not advertise), so the loader (patch zzz-402) leaves the pointer null
+on iOS. All 7 call sites - the channel shuffle (src == dst), the draw
+batch's destination bind, its texture-from-target and reinterpret-source
+checks, and the 3 COLCLAMP=0 wrap-group barriers - now go through
+textureBarrierFallback(): the real barrier on desktop GL, and on iOS an
+FBO unbind + rebind + glFlush. The rebind ends ANGLE's Metal render
+encoder, so later fragments read the finished tiles; viewport/scissor are
+context state, not FBO state, so the rebind does not disturb them.
+Desktop behaviour is unchanged (the helper calls the real barrier).
+
+diff --git a/PS2Recomp/ps2xRuntime/src/lib/gs/gpu/gs_hw_backend.cpp b/PS2Recomp/ps2xRuntime/src/lib/gs/gpu/gs_hw_backend.cpp
+--- a/PS2Recomp/ps2xRuntime/src/lib/gs/gpu/gs_hw_backend.cpp
++++ b/PS2Recomp/ps2xRuntime/src/lib/gs/gpu/gs_hw_backend.cpp
+@@ -590,6 +590,25 @@ void main()
+         const uint32_t pagesDown = (rows + pageRowsFor(psm) - 1u) / pageRowsFor(psm);
+         return std::max<uint32_t>(1u, pagesDown) * std::max<uint32_t>(1u, bw) * 32u;
+     }
++    // GOW-Port (iOS): ANGLE/Metal has no glTextureBarrier at any version (desktop GL 4.5 /
++    // ARB_texture_barrier; in ES only GL_NV_texture_barrier, which ANGLE/Metal does not
++    // advertise), and the loader leaves the pointer null there. When the GS draws into a
++    // render target it also samples, the barrier orders the texture reads after the writes.
++    // Without it, ending the render pass (unbinding and re-binding the FBO) and flushing
++    // does the same on a tile-based GPU: the rebind starts a new Metal render encoder, so
++    // later fragments read the finished tiles. Viewport/scissor are context state, not FBO
++    // state, so the rebind does not disturb them. On desktop GL the real barrier is used.
++    inline void textureBarrierFallback(const Api &g, GLuint fbo)
++    {
++        if (g.TextureBarrier)
++        {
++            g.TextureBarrier();
++            return;
++        }
++        g.BindFramebuffer(kFramebuffer, 0);
++        g.BindFramebuffer(kFramebuffer, fbo);
++        g.Flush();
++    }
+ }
+ 
+ struct GSHwBackend::Impl
+@@ -2423,7 +2442,7 @@ struct GSHwBackend::Impl
+         g.Uniform4i(locShTexa, shuffleState.texa.ta0 >> 7, shuffleState.texa.ta1 >> 7, shuffleState.texa.aem ? 1 : 0, 0);
+         g.Uniform2f(locShInvSize, 1.0f / dst.pxW, 1.0f / dst.pxH);
+         if (&src == &dst)
+-            g.TextureBarrier();
++            textureBarrierFallback(g, dst.fbo);
+         g.BindVertexArray(shuffleVao);
+         g.BindBuffer(kArrayBuffer, shuffleVbo);
+         for (uint32_t hd = 0; hd < 2; ++hd)
+@@ -3280,7 +3299,7 @@ struct GSHwBackend::Impl
+                 g.BindTexture(kTexture2D, rt.color);
+                 g.Uniform1i(locDest, 4);
+                 g.ActiveTexture(kTexture0);
+-                g.TextureBarrier();
++                textureBarrierFallback(g, rt.fbo);
+             }
+         }
+         g.Uniform2f(locInvSize, 1.0f / rt.pxW, 1.0f / rt.pxH);
+@@ -3305,7 +3324,7 @@ struct GSHwBackend::Impl
+                         !overwrittenByDepth(*candidate))
+                         src = candidate;
+             if (src == &rt)
+-                g.TextureBarrier();
++                textureBarrierFallback(g, rt.fbo);
+             Texture dummy;
+             RenderTarget *zsrc = nullptr;
+             const bool zFormat = c.tex0.psm == 0x30 || c.tex0.psm == 0x31 || c.tex0.psm == 0x32 || c.tex0.psm == 0x3A;
+@@ -3319,7 +3338,7 @@ struct GSHwBackend::Impl
+             if (!src && !zsrc)
+                 rsrc = findReinterpretSource(c.tex0.tbp0, c.tex0.psm);
+             if (rsrc == &rt)
+-                g.TextureBarrier();
++                textureBarrierFallback(g, rt.fbo);
+             const bool uploaded = !(src || rsrc || zsrc) && vram != nullptr;
+             const bool indexedSource = uploaded && isIndexed(c.tex0.psm);
+             const uint64_t costScan = costOn ? costTicks() : 0u;
+@@ -3477,7 +3496,7 @@ struct GSHwBackend::Impl
+                 for (size_t i = 0; i + 3 <= verts.size(); i += 3)
+                 {
+                     if (i != 0)
+-                        g.TextureBarrier();
++                        textureBarrierFallback(g, rt.fbo);
+                     g.DrawArrays(kTriangles, static_cast<GLint>(i), 3);
+                 }
+                 issued = tris;
+@@ -3509,7 +3528,7 @@ struct GSHwBackend::Impl
+                     {
+                         g.DrawArrays(kTriangles, static_cast<GLint>(groupStart * 3u), static_cast<GLsizei>(groupSize * 3u));
+                         ++issued;
+-                        g.TextureBarrier();
++                        textureBarrierFallback(g, rt.fbo);
+                         groupStart = t;
+                         groupSize = 0;
+                     }
+@@ -3519,7 +3538,7 @@ struct GSHwBackend::Impl
+                         g.DrawArrays(kTriangles, static_cast<GLint>(t * 3u), 3);
+                         ++issued;
+                         if (t + 1 < tris)
+-                            g.TextureBarrier();
++                            textureBarrierFallback(g, rt.fbo);
+                         groupStart = t + 1;
+                         continue;
+                     }
