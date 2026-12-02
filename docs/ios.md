@@ -125,6 +125,9 @@ Pinned dependencies (verified 2026-12-02):
   `main.cpp`: boot body as `ps2_run_boot()`, `main()` guarded off on iOS.
 - `zzz-402-ios-gs-angle.patch` — `gs_gl.cpp`: ANGLE EGL context (16x16 pbuffer,
   ES 3.0), ES 3.0 loader (3.1-only functions optional), no host capture.
+  `EGL_DEFAULT_DISPLAY` is passed as `reinterpret_cast<void *>`:
+  on ANGLE/iOS `EGLNativeDisplayType` is `int`, which C++ will not convert
+  to the `void *` parameter of `eglGetPlatformDisplay`.
 - `zzz-403-ios-texture-barrier.patch` — `gs_hw_backend.cpp`: pass-split
   fallback (`textureBarrierFallback`) at all 7 `TextureBarrier` sites.
 - `zzz-404-ios-touch-pad.patch` — `ps2_pad.cpp`: touch injection API.

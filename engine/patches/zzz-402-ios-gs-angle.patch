@@ -96,7 +96,7 @@ diff --git a/PS2Recomp/ps2xRuntime/src/lib/gs/gpu/gs_gl.cpp b/PS2Recomp/ps2xRunt
          std::string copyMissing;
          load(a.CopyImageSubData, "glCopyImageSubData", copyMissing);
          a.hwRaster = graphicsMissing.empty() && hwMissing.empty();
-@@ -492,6 +510,162 @@ namespace GSGL
+@@ -492,6 +510,165 @@ namespace GSGL
          m_shared = false;
      }
  }
@@ -148,7 +148,10 @@ diff --git a/PS2Recomp/ps2xRuntime/src/lib/gs/gpu/gs_gl.cpp b/PS2Recomp/ps2xRunt
 +            EGL_PLATFORM_ANGLE_TYPE_ANGLE, EGL_PLATFORM_ANGLE_TYPE_METAL_ANGLE,
 +            EGL_POWER_PREFERENCE_ANGLE, EGL_HIGH_POWER_ANGLE,
 +            EGL_NONE};
-+        EGLDisplay display = eglGetPlatformDisplay(EGL_PLATFORM_ANGLE_ANGLE, EGL_DEFAULT_DISPLAY, displayAttribs);
++        // GOW-Port (iOS): EGL_DEFAULT_DISPLAY is ((EGLNativeDisplayType)0);
++        // on ANGLE/iOS EGLNativeDisplayType is int, which C++ will not
++        // convert to the void* second parameter of eglGetPlatformDisplay.
++        EGLDisplay display = eglGetPlatformDisplay(EGL_PLATFORM_ANGLE_ANGLE, reinterpret_cast<void *>(EGL_DEFAULT_DISPLAY), displayAttribs);
 +        if (display == EGL_NO_DISPLAY)
 +        {
 +            error = "ANGLE display unavailable";
