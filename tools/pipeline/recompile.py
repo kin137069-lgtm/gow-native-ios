@@ -179,7 +179,12 @@ def sync_owned(sources, destination, state_path, previous=None):
     destination, state_path = Path(destination).resolve(), Path(state_path)
     destination.mkdir(parents=True, exist_ok=True)
     state = read_json(state_path)
-    old = state.get('files', {}) if state.get('destination') == str(destination) else (previous or {})
+    # Compare resolved paths: the stored spelling may go through a symlink
+    # (macOS temp dirs live under /var -> /private/var), while destination
+    # above is already resolved. A plain string comparison would treat the
+    # manifest as foreign and silently skip the escape check below.
+    stored = state.get('destination')
+    old = state.get('files', {}) if isinstance(stored, str) and Path(stored).resolve() == destination else (previous or {})
     desired = {name: digest(path) for name, path in sources.items()}
     # Validate all removals before making changes. Never delete a hand-edited or foreign file.
     for name in old.keys() - desired.keys():
