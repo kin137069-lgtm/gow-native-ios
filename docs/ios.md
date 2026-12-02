@@ -11,7 +11,7 @@ desktop chain). Nothing here touches the desktop build.
   `ps2_ios_run(bootElfPath)` (C, in `ps2_ios_runtime.cpp`); the runner's boot
   body is shared with desktop `main()` via `ps2_run_boot()`. On iOS
   `ps2EntryRunner` builds as a static library, not an executable.
-- **Windowing / input / audio:** raylib `PLATFORM=Desktop_SDL`. raylib 5.5's SDL
+- **Windowing / input / audio:** raylib `PLATFORM=SDL`. raylib 5.5's SDL
   platform is **SDL2, not SDL3** (`find_package(SDL2 REQUIRED)`); SDL2
   `release-2.32.10`, prebuilt by the workflow into a prefix passed with
   `CMAKE_PREFIX_PATH`. SDL2 on iOS gives the window (EAGL) — the same stack
@@ -110,7 +110,7 @@ Pinned dependencies (verified 2026-12-02):
 ## Patches (zzz-40x, in order)
 
 - `zzz-400-ios-cmake.patch` — iOS branches in both CMakeLists (runtime-only
-  build, raylib Desktop_SDL + SDL2 prefix + ANGLE dir, debug UI off,
+  build, raylib PLATFORM=SDL + SDL2 prefix + ANGLE dir, debug UI off,
   `ps2EntryRunner` as a static lib).
 - `zzz-401-ios-runtime-entry.patch` — `ps2_ios_runtime.cpp` (new) +
   `main.cpp`: boot body as `ps2_run_boot()`, `main()` guarded off on iOS.

@@ -1,7 +1,7 @@
 iOS build: runtime-only CMake branches (top-level + ps2xRuntime).
 
 The iOS device build is the runtime only, like Android: the recompiler is a host tool built by a
-separate native macOS configure. ps2xRuntime gets PS2X_IS_IOS: raylib on Desktop_SDL (raylib 5.5's
+separate native macOS configure. ps2xRuntime gets PS2X_IS_IOS: raylib on SDL (raylib 5.5's
 SDL platform is SDL2, prebuilt by the workflow into PS2X_SDL2_PREFIX), ANGLE (PS2X_ANGLE_DIR, the
 jeremyfa/build-angle iOS XCFrameworks) for the GS renderer, no ImGui debug UI, and ps2EntryRunner
 as a static library the Swift launcher links (the app's entry is UIApplicationMain, not main()).
@@ -44,7 +44,7 @@ diff --git a/PS2Recomp/ps2xRuntime/CMakeLists.txt b/PS2Recomp/ps2xRuntime/CMakeL
 +    set(PS2X_IS_IOS ON)
 +endif()
 +
-+set(PS2X_SDL2_PREFIX "" CACHE PATH "Prebuilt SDL2 prefix for iOS (raylib PLATFORM=Desktop_SDL needs find_package(SDL2))")
++set(PS2X_SDL2_PREFIX "" CACHE PATH "Prebuilt SDL2 prefix for iOS (raylib PLATFORM=SDL needs find_package(SDL2))")
 +set(PS2X_ANGLE_DIR "" CACHE PATH "Unzipped jeremyfa/build-angle iOS release (libEGL/libGLESv2 XCFrameworks + include/)")
 +set(PS2X_VU1_PREGENERATED_DIR "" CACHE PATH "Host-generated VU1 C++ (vu1_generado + vu1n_generado) for iOS; empty = interpreter only")
 +
@@ -58,7 +58,7 @@ diff --git a/PS2Recomp/ps2xRuntime/CMakeLists.txt b/PS2Recomp/ps2xRuntime/CMakeL
 +    if(PS2X_IS_IOS)
 +        # GOW-Port (iOS): raylib 5.5's SDL platform is SDL2, not SDL3; the iOS workflow prebuilds
 +        # SDL2 (release-2.32.10) into a prefix and passes it with -DPS2X_SDL2_PREFIX=<dir>.
-+        set(PLATFORM "Desktop_SDL" CACHE STRING "" FORCE)
++        set(PLATFORM "SDL" CACHE STRING "" FORCE)
 +        if(PS2X_SDL2_PREFIX)
 +            list(PREPEND CMAKE_PREFIX_PATH "${PS2X_SDL2_PREFIX}")
 +        endif()

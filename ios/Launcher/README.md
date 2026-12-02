@@ -46,7 +46,7 @@ The iOS CMake configure (see `docs/ios.md`) builds, for `iphoneos` arm64:
 - `libps2EntryRunner.a` (the `ps2EntryRunner` static-library target, patch
   `zzz-400`; it contains `ps2_ios_run`)
 - `libps2_runtime.a`, `libps2_iop.a`, `libmpeg2.a`
-- `libraylib.a` (raylib `PLATFORM=Desktop_SDL`, SDL2)
+- `libraylib.a` (raylib `PLATFORM=SDL`, SDL2)
 - `libSDL2.a` (prebuilt SDL2 prefix, release-2.32.10)
 
 and the ANGLE XCFrameworks (`libEGL.xcframework` +

@@ -290,7 +290,7 @@ class Pipeline:
                     raise RuntimeError(f'ANGLE is missing {name}')
             archive.unlink()
         elif stage == 'sdl2':
-            step('SDL2 2.32.10 (iOS, static, for raylib PLATFORM=Desktop_SDL)')
+            step('SDL2 2.32.10 (iOS, static, for raylib PLATFORM=SDL)')
             archive = self.build_ios / 'SDL2-2.32.10.tar.gz'
             self.build_ios.mkdir(parents=True, exist_ok=True)
             download(SDL2_URL, archive, SDL2_SHA256)
