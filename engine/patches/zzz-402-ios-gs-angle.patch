@@ -1,0 +1,261 @@
+From: Muse <muse@local>
+Date: 2026-12-02
+Subject: [PATCH] iOS port: ANGLE/Metal ES 3.0 context + ES 3.0 loader (patch zzz-402)
+
+The GS renders offscreen into FBOs and presents by RAM readback, so the iOS
+context is a headless ANGLE EGL pbuffer (Metal backend) with no window surface
+and no shared host context. ANGLE/Metal exposes ES 3.0 maximum (hard cap in
+upstream ANGLE, src/libANGLE/renderer/metal/mtl_common.h), so the ES 3.1-only
+functions are optional on iOS: DispatchCompute / MemBarrier / ClearBufferData /
+GetBufferSubData are only used by the frame-hash path (PublishShared, which has
+no callers) or not at all, FramebufferParameteri has no uses outside the loader,
+and TextureBarrier does not exist on ANGLE/Metal at any version (desktop GL 4.5
+/ ARB_texture_barrier; ES only has GL_NV_texture_barrier, which ANGLE/Metal
+does not advertise) - the backend falls back to a render-pass split when the
+pointer is null (gs_hw_backend.cpp). Desktop behaviour is byte-identical: all
+relaxations are guarded by kEs30Optional, true only on __APPLE__ + TARGET_OS_IPHONE.
+
+diff --git a/PS2Recomp/ps2xRuntime/src/lib/gs/gpu/gs_gl.cpp b/PS2Recomp/ps2xRuntime/src/lib/gs/gpu/gs_gl.cpp
+--- a/PS2Recomp/ps2xRuntime/src/lib/gs/gpu/gs_gl.cpp
++++ b/PS2Recomp/ps2xRuntime/src/lib/gs/gpu/gs_gl.cpp
+@@ -3,6 +3,10 @@
+ #include "gs_gl.h"
+ #include "runtime/gs/gs_shared_present.h"
+ 
++#if defined(__APPLE__)
++#include <TargetConditionals.h>
++#endif
++
+ #include <array>
+ #include <atomic>
+ #include <clocale>
+@@ -105,19 +109,31 @@ namespace
+         return missing.empty();
+     }
+ 
++// GOW-Port (iOS): ANGLE/Metal exposes ES 3.0 maximum (hard cap in upstream ANGLE); the ES 3.1-only
++// functions are optional here. They are only used by the frame-hash path (PublishShared, which has
++// no callers) or not at all, so the backend falls back where it matters. Desktop keeps them required.
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++constexpr bool kEs30Optional = true;
++#else
++constexpr bool kEs30Optional = false;
++#endif
++
+     // Todas las funciones del contexto del GS; missing recoge solo las obligatorias.
+     void loadContextApi(ProcLoader proc, GSGL::Api &a, std::string &missing)
+     {
+         const auto load = [proc](auto &target, const char *name, std::string &list) { return loadWith(proc, target, name, list); };
++        // GOW-Port (iOS): ES 3.0 has no compute shaders / SSBOs; these load as optional and stay null.
++        std::string es30Missing;
++        std::string &hashMissing = kEs30Optional ? es30Missing : missing;
+         load(a.GenBuffers, "glGenBuffers", missing);
+         load(a.DeleteBuffers, "glDeleteBuffers", missing);
+         load(a.BindBuffer, "glBindBuffer", missing);
+         load(a.BufferData, "glBufferData", missing);
+         load(a.BufferSubData, "glBufferSubData", missing);
+-        load(a.GetBufferSubData, "glGetBufferSubData", missing);
++        load(a.GetBufferSubData, "glGetBufferSubData", hashMissing);
+         load(a.BindBufferBase, "glBindBufferBase", missing);
+         load(a.BindBufferRange, "glBindBufferRange", missing);
+-        load(a.ClearBufferData, "glClearBufferData", missing);
++        load(a.ClearBufferData, "glClearBufferData", hashMissing);
+         load(a.CopyBufferSubData, "glCopyBufferSubData", missing);
+         // gow-native-pc (patch 47): OpenGL 4.4 / ARB_buffer_storage, used only by the presented frame's hash buffer
+         // (without it the frame has no device hash): optional, so a 4.3 context keeps the GPU renderer
+@@ -179,8 +195,8 @@ namespace
+         load(a.Uniform1ui, "glUniform1ui", missing);
+         load(a.Uniform4ui, "glUniform4ui", missing);
+         load(a.Uniform1uiv, "glUniform1uiv", missing);
+-        load(a.DispatchCompute, "glDispatchCompute", missing);
+-        load(a.MemBarrier, "glMemoryBarrier", missing);
++        load(a.DispatchCompute, "glDispatchCompute", hashMissing);
++        load(a.MemBarrier, "glMemoryBarrier", hashMissing);
+         load(a.FenceSync, "glFenceSync", missing);
+         load(a.ClientWaitSync, "glClientWaitSync", missing);
+         load(a.DeleteSync, "glDeleteSync", missing);
+@@ -200,7 +216,7 @@ namespace
+         load(a.GenFramebuffers, "glGenFramebuffers", graphicsMissing);
+         load(a.DeleteFramebuffers, "glDeleteFramebuffers", graphicsMissing);
+         load(a.BindFramebuffer, "glBindFramebuffer", graphicsMissing);
+-        load(a.FramebufferParameteri, "glFramebufferParameteri", graphicsMissing);
++        load(a.FramebufferParameteri, "glFramebufferParameteri", kEs30Optional ? es30Missing : graphicsMissing);
+         load(a.Viewport, "glViewport", graphicsMissing);
+         load(a.DrawArrays, "glDrawArrays", graphicsMissing);
+         load(a.GenVertexArrays, "glGenVertexArrays", graphicsMissing);
+@@ -240,9 +256,11 @@ namespace
+         load(a.BlitFramebuffer, "glBlitFramebuffer", hwMissing);
+         load(a.PixelStorei, "glPixelStorei", hwMissing);
+         // OpenGL 4.5 / ARB_texture_barrier; NV_texture_barrier has the same function under its own name (4.3-class drivers)
++        // GOW-Port (iOS): neither exists on ANGLE/Metal at any version; the backend falls back to a
++        // render-pass split when the pointer is null (gs_hw_backend.cpp), so never fail the context for it.
+         std::string barrierMissing;
+         if (!load(a.TextureBarrier, "glTextureBarrier", barrierMissing))
+-            load(a.TextureBarrier, "glTextureBarrierNV", hwMissing);
++            load(a.TextureBarrier, "glTextureBarrierNV", kEs30Optional ? barrierMissing : hwMissing);
+         std::string copyMissing;
+         load(a.CopyImageSubData, "glCopyImageSubData", copyMissing);
+         a.hwRaster = graphicsMissing.empty() && hwMissing.empty();
+@@ -492,6 +510,162 @@ namespace GSGL
+         m_shared = false;
+     }
+ }
++#elif defined(__APPLE__) && TARGET_OS_IPHONE
++// GOW-Port (iOS): ANGLE (GLES-on-Metal). The GS renders offscreen into FBOs and presents by RAM
++// readback, so the context is a headless EGL pbuffer with no window surface and no sharing with a
++// host context (raylib/SDL owns its own EAGL window). ES 3.0 is the maximum ANGLE/Metal exposes.
++#include <EGL/egl.h>
++#include <EGL/eglext.h>
++#include <EGL/eglext_angle.h>
++
++namespace
++{
++    EGLConfig s_angleConfig = nullptr;
++    EGLDisplay s_angleDisplay = EGL_NO_DISPLAY;
++
++    void *loadProc(const char *name)
++    {
++        return reinterpret_cast<void *>(eglGetProcAddress(name));
++    }
++}
++
++namespace GSSharedPresent
++{
++    void CaptureHostContext()
++    {
++        // GOW-Port (iOS): no host GL context to share with; shared presentation stays off and the
++        // backend presents by RAM readback (ReadPixels in gs_hw_backend.cpp).
++    }
++
++    void RestoreHostContext()
++    {
++    }
++
++    void ShutdownHost()
++    {
++        std::lock_guard<std::mutex> lock(s_sharedMutex);
++        releaseReading();
++        s_sharedActive.store(false, std::memory_order_release);
++    }
++}
++
++namespace GSGL
++{
++    bool Context::Create(std::string &error)
++    {
++        Destroy();
++        const EGLAttrib displayAttribs[] = {
++            EGL_PLATFORM_ANGLE_TYPE_ANGLE, EGL_PLATFORM_ANGLE_TYPE_METAL_ANGLE,
++            EGL_POWER_PREFERENCE_ANGLE, EGL_HIGH_POWER_ANGLE,
++            EGL_NONE};
++        EGLDisplay display = eglGetPlatformDisplay(EGL_PLATFORM_ANGLE_ANGLE, EGL_DEFAULT_DISPLAY, displayAttribs);
++        if (display == EGL_NO_DISPLAY)
++        {
++            error = "ANGLE display unavailable";
++            return false;
++        }
++        EGLint major = 0, minor = 0;
++        if (!eglInitialize(display, &major, &minor))
++        {
++            error = "ANGLE eglInitialize failed";
++            return false;
++        }
++        const EGLint configAttribs[] = {
++            EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
++            EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
++            EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
++            EGL_DEPTH_SIZE, 24, EGL_STENCIL_SIZE, 8,
++            EGL_NONE};
++        EGLConfig config = nullptr;
++        EGLint configCount = 0;
++        if (!eglChooseConfig(display, configAttribs, &config, 1, &configCount) || configCount < 1)
++        {
++            eglTerminate(display);
++            error = "ANGLE: no ES 3.0 pbuffer config";
++            return false;
++        }
++        const EGLint contextAttribs[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
++        EGLContext context = eglCreateContext(display, config, EGL_NO_CONTEXT, contextAttribs);
++        if (context == EGL_NO_CONTEXT)
++        {
++            eglTerminate(display);
++            error = "ANGLE: ES 3.0 context unavailable";
++            return false;
++        }
++        const EGLint pbufferAttribs[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE};
++        EGLSurface surface = eglCreatePbufferSurface(display, config, pbufferAttribs);
++        if (surface == EGL_NO_SURFACE || !eglMakeCurrent(display, surface, surface, context))
++        {
++            if (surface != EGL_NO_SURFACE)
++                eglDestroySurface(display, surface);
++            eglDestroyContext(display, context);
++            eglTerminate(display);
++            error = "ANGLE: could not make the GS context current";
++            return false;
++        }
++        s_angleConfig = config;
++        s_angleDisplay = display;
++        m_window = static_cast<void *>(surface);
++        m_dc = static_cast<void *>(display);
++        m_context = static_cast<void *>(context);
++
++        std::string missing;
++        loadContextApi(loadProc, m_api, missing);
++        if (!missing.empty())
++        {
++            error = "missing GL functions: " + missing;
++            Destroy();
++            return false;
++        }
++        std::fprintf(stderr, "[gs-gl] ANGLE/Metal ES 3.0 context ready (EGL %d.%d)\n", major, minor);
++        return true;
++    }
++
++    void *Context::CreateWorker() const
++    {
++        if (!m_context || !m_dc || !s_angleConfig)
++            return nullptr;
++        const EGLint contextAttribs[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
++        return static_cast<void *>(eglCreateContext(static_cast<EGLDisplay>(m_dc), s_angleConfig,
++                                                    static_cast<EGLContext>(m_context), contextAttribs));
++    }
++
++    bool Context::MakeWorkerCurrent(void *worker) const
++    {
++        if (!worker || !m_dc)
++            return false;
++        return eglMakeCurrent(static_cast<EGLDisplay>(m_dc), EGL_NO_SURFACE, EGL_NO_SURFACE,
++                              static_cast<EGLContext>(worker)) == EGL_TRUE;
++    }
++
++    void Context::DestroyWorker(void *worker)
++    {
++        if (!worker || s_angleDisplay == EGL_NO_DISPLAY)
++            return;
++        eglDestroyContext(s_angleDisplay, static_cast<EGLContext>(worker));
++    }
++
++    void Context::Destroy()
++    {
++        if (m_context && m_dc)
++        {
++            EGLDisplay display = static_cast<EGLDisplay>(m_dc);
++            if (eglGetCurrentContext() == static_cast<EGLContext>(m_context))
++                eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
++            eglDestroyContext(display, static_cast<EGLContext>(m_context));
++            if (m_window)
++                eglDestroySurface(display, static_cast<EGLSurface>(m_window));
++            eglTerminate(display);
++        }
++        m_window = nullptr;
++        m_dc = nullptr;
++        m_context = nullptr;
++        s_angleConfig = nullptr;
++        s_angleDisplay = EGL_NO_DISPLAY;
++        m_api = {};
++        m_shared = false;
++    }
++}
+ #else
+ // GOW-Port (Linux): contextos de GLFW (la misma biblioteca que usa raylib para la ventana). El contexto del GS es una
+ // ventana oculta que comparte objetos con la del juego; los contextos de los hilos auxiliares comparten con el del GS.

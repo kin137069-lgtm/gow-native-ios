@@ -79,12 +79,16 @@ Two configures, like the Linux pipeline but split by toolchain:
   `ps2EntryRunner` as a static lib).
 - `zzz-401-ios-runtime-entry.patch` — `ps2_ios_runtime.cpp` (new) +
   `main.cpp`: boot body as `ps2_run_boot()`, `main()` guarded off on iOS.
-- `zzz-402-ios-gs-angle.patch` — `gs_gl.cpp`: ANGLE EGL context (surfaceless,
+- `zzz-402-ios-gs-angle.patch` — `gs_gl.cpp`: ANGLE EGL context (16x16 pbuffer,
   ES 3.0), ES 3.0 loader (3.1-only functions optional), no host capture.
 - `zzz-403-ios-texture-barrier.patch` — `gs_hw_backend.cpp`: pass-split
   fallback at the 5 `TextureBarrier` sites.
 - `zzz-404-ios-touch-pad.patch` — `ps2_pad.cpp`: touch injection API.
-- `zzz-405-ios-touch-overlay.patch` — `gs_host_present.cpp`: raylib touch
+- `zzz-405-ios-shader-es.patch` — `gs_shader_program.h` + `gs_hw_backend.cpp`:
+  GS shaders on ES 3.00 (`#version 430 core` -> `#version 300 es`, dual-source
+  blending emulated in-shader: ANGLE/Metal does not advertise
+  `GL_EXT_blend_func_extended`).
+- `zzz-406-ios-touch-overlay.patch` — `gs_host_present.cpp`: raylib touch
   controls overlay (buttons + stick) feeding the injection API.
 
 ## Open risks (in order)
