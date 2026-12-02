@@ -59,7 +59,11 @@ desktop chain). Nothing here touches the desktop build.
   - Internal scale **1x** for the first build (`PS2X_GS_HW_SCALE=1`).
 - **VU1:** AOT native blocks (`vu1n_gen.py`) + interpreter. The x64 JIT patches
   (18/20/27/51) are guarded by `#if defined(__x86_64__) || defined(_M_X64)`
-  and inert on ARM64 — no patch-selection change. No on-device VU1 recording.
+  and inert on ARM64 — no patch-selection change. The background VU1 compiler
+  (patch 17, `ps2_vu1_jit.inl`) calls `std::system()`, which the iOS SDK marks
+  unavailable; on iOS `runHidden()` returns -1 instead (`zzz-409`) — the JIT
+  is opt-in via `GOW_VU1N_JIT`, never set by the iOS launcher, so the path is
+  unreachable on-device. No on-device VU1 recording.
 - **Touch controls:** pad injection API in `ps2_pad.cpp`
   (`ps2SetTouchPadState`, buttons + 4 stick axes, OR'd into the polled pad
   packet); the overlay is drawn with raylib in the present step
@@ -145,6 +149,10 @@ Pinned dependencies (verified 2026-12-02):
   detection forced on — `CMAKE_SYSTEM_PROCESSOR` is not arm64 for an
   iOS/Ninja configure, so without the override sse2neon is never fetched
   and `USE_SSE2NEON` is never defined for the device build.
+- `zzz-409-ios-vu1-jit-system.patch` — `ps2_vu1_jit.inl`: the background VU1
+  compiler's `runHidden()` calls `std::system()`, unavailable on iOS; on iOS
+  it returns -1 instead. The JIT is opt-in via `GOW_VU1N_JIT` and never set
+  by the iOS launcher, so the path is unreachable on-device.
 
 ## Open risks (in order)
 

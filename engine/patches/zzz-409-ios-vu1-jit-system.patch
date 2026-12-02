@@ -1,0 +1,52 @@
+iOS VU1 JIT: do not call std::system on iOS (zzz-409).
+
+The iOS runtime-check build (run 46986214244, first Mac runner picked up
+since the EGL fix) died compiling ps2_vu1_core.cpp: ps2_vu1_jit.inl:99 calls
+std::system() in vu1jit::runHidden(), and the iOS SDK marks system()
+unavailable ("'system' is unavailable: not available on iOS").
+
+runHidden() spawns the background VU1 compiler (patch 17: a worker thread
+runs the host clang on generated VU1 blocks and dlopens the module). That
+cannot work on-device anyway — no shell, no host compiler, no loading of
+freshly built modules — and the JIT is opt-in via GOW_VU1N_JIT, which the
+iOS launcher never sets, so Compiler::get() returns nullptr on iOS and this
+path is unreachable there. The fix only makes the file compile: on iOS
+runHidden() returns -1 ("could not start"), the same value the desktop path
+returns when the command cannot start. Desktop behaviour is unchanged
+(the new branch is inside the existing #else of the _WIN32 guard, and the
+TargetConditionals include is Apple-only).
+
+diff --git a/PS2Recomp/ps2xRuntime/src/lib/vu/ps2_vu1_jit.inl b/PS2Recomp/ps2xRuntime/src/lib/vu/ps2_vu1_jit.inl
+index 2cb4879..95fe2d9 100644
+--- a/PS2Recomp/ps2xRuntime/src/lib/vu/ps2_vu1_jit.inl
++++ b/PS2Recomp/ps2xRuntime/src/lib/vu/ps2_vu1_jit.inl
+@@ -31,6 +31,9 @@
+ #include <dlfcn.h>
+ #include <sys/wait.h>
+ #endif
++#if defined(__APPLE__)
++#include <TargetConditionals.h> // TARGET_OS_IPHONE: std::system is unavailable on iOS
++#endif
+ #include <algorithm>
+ #include <atomic>
+ #include <chrono>
+@@ -95,9 +98,19 @@ namespace vu1jit
+         CloseHandle(pi.hThread);
+         CloseHandle(pi.hProcess);
+         return static_cast<int>(code);
++#else
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++        // iOS has no shell: std::system is unavailable on iOS, and the background
++        // compiler (host clang + dlopen of freshly built modules) cannot run
++        // on-device anyway. The JIT is opt-in via GOW_VU1N_JIT and never set on
++        // iOS, so this path is unreachable there; report "could not start".
++        (void)cmd;
++        (void)log;
++        return -1;
+ #else
+         const int rc = std::system(("nice -n 10 " + cmd + " >> " + quote(log) + " 2>&1").c_str());
+         return rc == -1 ? -1 : WEXITSTATUS(rc);
++#endif
+ #endif
+     }
+ 
