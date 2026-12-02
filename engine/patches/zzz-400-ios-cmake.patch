@@ -1,0 +1,165 @@
+iOS build: runtime-only CMake branches (top-level + ps2xRuntime).
+
+The iOS device build is the runtime only, like Android: the recompiler is a host tool built by a
+separate native macOS configure. ps2xRuntime gets PS2X_IS_IOS: raylib on Desktop_SDL (raylib 5.5's
+SDL platform is SDL2, prebuilt by the workflow into PS2X_SDL2_PREFIX), ANGLE (PS2X_ANGLE_DIR, the
+jeremyfa/build-angle iOS XCFrameworks) for the GS renderer, no ImGui debug UI, and ps2EntryRunner
+as a static library the Swift launcher links (the app's entry is UIApplicationMain, not main()).
+The VU1 generator is a host tool and cannot run inside a device build: the iOS pipeline builds it
+on the Mac host first and passes the generated C++ with PS2X_VU1_PREGENERATED_DIR; without it the
+game still builds, on the VU1 interpreter only. See docs/ios.md.
+
+diff --git a/PS2Recomp/CMakeLists.txt b/PS2Recomp/CMakeLists.txt
+--- a/PS2Recomp/CMakeLists.txt
++++ b/PS2Recomp/CMakeLists.txt
+@@ -27,6 +27,16 @@ if(ANDROID)
+     set(PS2X_BUILD_STUDIO OFF)
+ endif()
+ 
++# GOW-Port (iOS): like Android, the device build is the runtime only. The recompiler is a host
++# tool built by a separate native macOS configure; see docs/ios.md.
++if(IOS)
++    message(STATUS "iOS target detected, building runtime only")
++    set(PS2X_BUILD_RECOMP OFF)
++    set(PS2X_BUILD_ANALYZER OFF)
++    set(PS2X_BUILD_TEST OFF)
++    set(PS2X_BUILD_STUDIO OFF)
++endif()
++
+ set(PS2X_IS_ARM_TARGET OFF)
+ set(PS2X_IS_AARCH64_TARGET OFF)
+ if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64|ARM64")
+diff --git a/PS2Recomp/ps2xRuntime/CMakeLists.txt b/PS2Recomp/ps2xRuntime/CMakeLists.txt
+--- a/PS2Recomp/ps2xRuntime/CMakeLists.txt
++++ b/PS2Recomp/ps2xRuntime/CMakeLists.txt
+@@ -47,6 +47,18 @@ if(ANDROID)
+     set(PS2X_IS_ANDROID ON)
+ endif()
+ 
++# GOW-Port (iOS): set when CMAKE_SYSTEM_NAME is iOS. The iOS build is the runtime only (see the
++# top-level CMakeLists), with raylib on SDL2 and the GS on ANGLE (ES 3.0, Metal); see docs/ios.md.
++set(PS2X_IS_IOS OFF)
++
++if(IOS)
++    set(PS2X_IS_IOS ON)
++endif()
++
++set(PS2X_SDL2_PREFIX "" CACHE PATH "Prebuilt SDL2 prefix for iOS (raylib PLATFORM=Desktop_SDL needs find_package(SDL2))")
++set(PS2X_ANGLE_DIR "" CACHE PATH "Unzipped jeremyfa/build-angle iOS release (libEGL/libGLESv2 XCFrameworks + include/)")
++set(PS2X_VU1_PREGENERATED_DIR "" CACHE PATH "Host-generated VU1 C++ (vu1_generado + vu1n_generado) for iOS; empty = interpreter only")
++
+ option(PS2X_VITA_CREATE_PACKAGE "Create Vita eboot/vpk targets" ON)
+ set(PS2X_VITA_APP_NAME "PS2 Retro X" CACHE STRING "Display name for the Vita bubble")
+ set(PS2X_VITA_TITLEID "RANJ00001" CACHE STRING "9-character Vita title id")
+@@ -75,6 +87,15 @@ else()
+         set(PLATFORM "Android" CACHE STRING "" FORCE)
+     endif()
+ 
++    if(PS2X_IS_IOS)
++        # GOW-Port (iOS): raylib 5.5's SDL platform is SDL2, not SDL3; the iOS workflow prebuilds
++        # SDL2 (release-2.32.10) into a prefix and passes it with -DPS2X_SDL2_PREFIX=<dir>.
++        set(PLATFORM "Desktop_SDL" CACHE STRING "" FORCE)
++        if(PS2X_SDL2_PREFIX)
++            list(PREPEND CMAKE_PREFIX_PATH "${PS2X_SDL2_PREFIX}")
++        endif()
++    endif()
++
+     FetchContent_Declare(
+         raylib
+         GIT_REPOSITORY "https://github.com/raysan5/raylib.git"
+@@ -84,7 +105,7 @@ else()
+     )
+     FetchContent_MakeAvailable(raylib)
+ 
+-    if(PS2X_ENABLE_DEBUG_UI AND NOT PS2X_IS_ANDROID)
++    if(PS2X_ENABLE_DEBUG_UI AND NOT PS2X_IS_ANDROID AND NOT PS2X_IS_IOS)
+         FetchContent_Declare(
+             imgui
+             GIT_REPOSITORY https://github.com/ocornut/imgui.git
+@@ -241,6 +262,18 @@ else()
+     if(PS2X_IS_ANDROID)
+         target_link_libraries(ps2_host_backend INTERFACE log android)
+     endif()
++
++    if(PS2X_IS_IOS)
++        # GOW-Port (iOS): ANGLE (GLES-on-Metal) for the GS renderer. The XCFrameworks come from a
++        # pinned jeremyfa/build-angle release, unzipped by the workflow; see docs/ios.md.
++        if(NOT PS2X_ANGLE_DIR)
++            message(FATAL_ERROR "PS2X_ANGLE_DIR is required for iOS (jeremyfa/build-angle iOS release, unzipped)")
++        endif()
++        target_include_directories(ps2_host_backend INTERFACE "${PS2X_ANGLE_DIR}/include")
++        target_link_libraries(ps2_host_backend INTERFACE
++            "${PS2X_ANGLE_DIR}/libEGL.xcframework/ios-arm64/libEGL.framework"
++            "${PS2X_ANGLE_DIR}/libGLESv2.xcframework/ios-arm64/libGLESv2.framework")
++    endif()
+ endif()
+ 
+ # GOW-Port: MPEG video (FMV) is decoded by the vendored libmpeg2 (third_party/libmpeg2, portable C, also builds for
+@@ -497,7 +530,12 @@ elseif(EXISTS "${ROOT_MAIN_CPP}")
+     list(APPEND RUNNER_SRC_FILES "${ROOT_MAIN_CPP}")
+ endif()
+ 
+-if(PS2X_IS_ANDROID)
++if(PS2X_IS_IOS)
++    # GOW-Port (iOS): the Swift launcher is the app; the runner is a static library it links.
++    add_library(ps2EntryRunner STATIC
++        ${RUNNER_SRC_FILES}
++    )
++elseif(PS2X_IS_ANDROID)
+     add_library(ps2EntryRunner SHARED
+         ${RUNNER_SRC_FILES}
+     )
+@@ -613,7 +651,7 @@ target_link_libraries(ps2EntryRunner
+ # coinciden. Son datos del juego: se generan en la carpeta de compilación y no se publican.
+ set(PS2X_VU1_MICROCODE_DIR "" CACHE PATH "Micromemorias de VU1 capturadas (vacío: solo intérprete)")
+ set(PS2X_VU1_GENERATOR_SOURCE "" CACHE FILEPATH "Generador de C++ para VU1 (tools/vu1/generar_vu1.cpp)")
+-if(PS2X_VU1_MICROCODE_DIR AND PS2X_VU1_GENERATOR_SOURCE AND NOT PS2X_IS_ANDROID AND NOT PS2X_IS_VITA)
++if(PS2X_VU1_MICROCODE_DIR AND PS2X_VU1_GENERATOR_SOURCE AND NOT PS2X_IS_ANDROID AND NOT PS2X_IS_VITA AND NOT PS2X_IS_IOS)
+     file(GLOB PS2X_VU1_IMAGES CONFIGURE_DEPENDS "${PS2X_VU1_MICROCODE_DIR}/*.bin")
+     if(PS2X_VU1_IMAGES)
+         add_executable(ps2x_vu1_generator "${PS2X_VU1_GENERATOR_SOURCE}")
+@@ -681,7 +719,28 @@ if(PS2X_VU1_MICROCODE_DIR AND PS2X_VU1_GENERATOR_SOURCE AND NOT PS2X_IS_ANDROID
+     endif()
+ endif()
+ 
+-if(PS2X_ENABLE_DEBUG_UI AND NOT PS2X_IS_VITA AND NOT PS2X_IS_ANDROID)
++# GOW-Port (iOS): the VU1 generator is a host tool and cannot run inside a device build. The iOS
++# pipeline builds it on the Mac host first (host configure) and passes the generated C++ here;
++# without it the game still builds, on the VU1 interpreter only.
++if(PS2X_IS_IOS AND PS2X_VU1_PREGENERATED_DIR)
++    file(GLOB PS2X_VU1_PREGENERATED CONFIGURE_DEPENDS
++        "${PS2X_VU1_PREGENERATED_DIR}/vu1_generado/programa*.cpp"
++        "${PS2X_VU1_PREGENERATED_DIR}/vu1n_generado/vu1n_part*.cpp"
++        "${PS2X_VU1_PREGENERATED_DIR}/vu1n_generado/vu1n_fast*.cpp")
++    if(PS2X_VU1_PREGENERATED)
++        target_sources(ps2EntryRunner PRIVATE ${PS2X_VU1_PREGENERATED})
++        set_source_files_properties(${PS2X_VU1_PREGENERATED} PROPERTIES
++            SKIP_UNITY_BUILD_INCLUSION ON
++            SKIP_PRECOMPILE_HEADERS ON
++            INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/lib/vu")
++        list(LENGTH PS2X_VU1_PREGENERATED PS2X_VU1_PREGENERATED_COUNT)
++        message(STATUS "VU1 pre-generada (iOS): ${PS2X_VU1_PREGENERATED_COUNT} archivos en ${PS2X_VU1_PREGENERATED_DIR}")
++    else()
++        message(WARNING "PS2X_VU1_PREGENERATED_DIR has no VU1 C++; iOS build uses the VU1 interpreter only")
++    endif()
++endif()
++
++if(PS2X_ENABLE_DEBUG_UI AND NOT PS2X_IS_VITA AND NOT PS2X_IS_ANDROID AND NOT PS2X_IS_IOS)
+     target_sources(ps2EntryRunner PRIVATE
+         src/lib/ps2_debug_panel.cpp
+     )
+@@ -760,6 +819,14 @@ if(PS2X_IS_ANDROID)
+     target_sources(ps2EntryRunner PRIVATE src/lib/ps2_android_runtime.cpp)
+ endif()
+ 
++# GOW-Port (iOS): entry point the Swift launcher calls (ps2_ios_run); see ps2_ios_runtime.cpp.
++if(PS2X_IS_IOS)
++    target_sources(ps2EntryRunner PRIVATE src/lib/ps2_ios_runtime.cpp)
++    set_source_files_properties(src/lib/ps2_ios_runtime.cpp PROPERTIES
++        SKIP_UNITY_BUILD_INCLUSION TRUE
++    )
++endif()
++
+ install(TARGETS ps2_runtime ps2EntryRunner
+     RUNTIME DESTINATION bin
+     LIBRARY DESTINATION lib
