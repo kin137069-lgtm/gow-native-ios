@@ -1,0 +1,231 @@
+iOS/ARM64: use sse2neon instead of x86 intrinsic headers; rdtsc via gsdiag::cycles(); force ARM detection for iOS.
+
+The host (macOS arm64) and device (iOS arm64) builds compile ps2_runtime on
+ARM, where <immintrin.h>/<xmmintrin.h> do not exist (clang: "This header is
+only meant to be used on x86 and x64 architecture") and __rdtsc() is
+undefined. Follow the pattern already used by ps2_memory.h / ps2_runtime.h /
+ps2_runtime_macros.h: MSVC -> <intrin.h>, USE_SSE2NEON -> "sse2neon.h",
+else the x86 header. All _mm_ uses in these files are SSE4.2-and-below,
+which sse2neon 1.9.1 provides (_mm_pause, _mm_getcsr/_mm_setcsr,
+_mm_setzero_si128, _mm_cvtsi128_si32, __m128 loads/casts); no _mm256_/
+_mm512_ anywhere. Direct __rdtsc() calls in gs_frontend.cpp and
+gs_threaded_backend.cpp become gsdiag::cycles(), which returns __rdtsc()
+on x86 and 0 on ARM (the same fallback gs_diag_clock.h already uses);
+gs_hw_backend.cpp, gs_diag_clock.h and vu1cost::ticks() were already
+guarded. gs_stage.cpp (_mm_pause) and ps2_vu1_compiled.inl (VU1C_SIMD)
+were already x86-gated and need no change.
+
+The iOS configure never detected ARM at all: CMAKE_SYSTEM_PROCESSOR is not
+arm64 for an iOS/Ninja configure, so PS2X_IS_ARM_TARGET stayed OFF, sse2neon
+was never fetched and USE_SSE2NEON was never defined for the device build.
+The device is always arm64, so force both ARM flags on when IOS is set.
+
+diff --git a/PS2Recomp/CMakeLists.txt b/PS2Recomp/CMakeLists.txt
+index e7bd289..d2167e5 100644
+--- a/PS2Recomp/CMakeLists.txt
++++ b/PS2Recomp/CMakeLists.txt
+@@ -46,6 +46,16 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm|^ARM")
+     set(PS2X_IS_ARM_TARGET ON)
+ endif()
+ 
++# GOW-Port (iOS, zzz-407): CMAKE_SYSTEM_PROCESSOR is not arm64 for an iOS/Ninja
++# configure, but the device is always arm64; force the ARM branch so sse2neon
++# is fetched and USE_SSE2NEON is defined (the x86 intrinsic headers do not
++# exist on ARM). The iOS configure never printed "ARM target detected" until
++# this override.
++if(IOS)
++    set(PS2X_IS_ARM_TARGET ON)
++    set(PS2X_IS_AARCH64_TARGET ON)
++endif()
++
+ if((CMAKE_C_COMPILER MATCHES "arm-vita-eabi") OR
+    (CMAKE_CXX_COMPILER MATCHES "arm-vita-eabi"))
+     set(PS2X_IS_ARM_TARGET ON)
+diff --git a/PS2Recomp/ps2xRuntime/include/runtime/ps2_vu1_native.h b/PS2Recomp/ps2xRuntime/include/runtime/ps2_vu1_native.h
+index 8ba0262..4d6797b 100644
+--- a/PS2Recomp/ps2xRuntime/include/runtime/ps2_vu1_native.h
++++ b/PS2Recomp/ps2xRuntime/include/runtime/ps2_vu1_native.h
+@@ -16,7 +16,15 @@
+ #include <vector>
+ #include <cstdint>
+ #include <cstring>
++// GOW-Port (iOS, zzz-407): <immintrin.h> does not exist on ARM; use sse2neon
++// (USE_SSE2NEON) there, the same pattern as ps2_memory.h / ps2_runtime.h.
++#if defined(_MSC_VER)
++#include <intrin.h>
++#elif defined(USE_SSE2NEON)
++#include "sse2neon.h"
++#else
+ #include <immintrin.h>
++#endif
+ #if defined(_M_X64) || defined(__x86_64__)
+ #if defined(_MSC_VER)
+ #include <intrin.h>
+diff --git a/PS2Recomp/ps2xRuntime/src/lib/gs/gs_frontend.cpp b/PS2Recomp/ps2xRuntime/src/lib/gs/gs_frontend.cpp
+index cc672a2..6885d48 100644
+--- a/PS2Recomp/ps2xRuntime/src/lib/gs/gs_frontend.cpp
++++ b/PS2Recomp/ps2xRuntime/src/lib/gs/gs_frontend.cpp
+@@ -14,7 +14,15 @@
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
++// GOW-Port (iOS, zzz-407): <immintrin.h> does not exist on ARM; use sse2neon
++// (USE_SSE2NEON) there, the same pattern as ps2_memory.h / ps2_runtime.h.
++#if defined(_MSC_VER)
++#include <intrin.h>
++#elif defined(USE_SSE2NEON)
++#include "sse2neon.h"
++#else
+ #include <immintrin.h>
++#endif
+ #include <iostream>
+ #include <map>
+ #include <sstream>
+@@ -451,11 +459,11 @@ void GS::submitDraw(const GSPrimitiveBatch &batch)
+     }
+     if (m_runValid)
+     {
+-        const uint64_t d0 = m_runDiag ? __rdtsc() : 0u;
++        const uint64_t d0 = m_runDiag ? gsdiag::cycles() : 0u;
+         const bool same = m_runState == batch.state;
+         if (m_runDiag)
+         {
+-            m_runDiagCompareTicks += __rdtsc() - d0;
++            m_runDiagCompareTicks += gsdiag::cycles() - d0;
+             ++m_runDiagCompares;
+         }
+         if (m_runPrims >= kMaxRunPrims || !same)
+@@ -486,11 +494,11 @@ void GS::flushRun()
+     m_runPrims = 0u;
+     if (m_backend && prims != 0u)
+     {
+-        const uint64_t d0 = m_runDiag ? __rdtsc() : 0u;
++        const uint64_t d0 = m_runDiag ? gsdiag::cycles() : 0u;
+         m_backend->SubmitRun(m_runState, m_runVertices.data(), m_runCounts.data(), prims);
+         if (m_runDiag)
+         {
+-            m_runDiagFlushTicks += __rdtsc() - d0;
++            m_runDiagFlushTicks += gsdiag::cycles() - d0;
+             ++m_runDiagFlushes;
+             m_runDiagPrims += prims;
+             // gow-native-pc (patch 66): [gs-run] every 5 s: run coalescing and its cost (compare per primitive,
+@@ -1168,9 +1176,9 @@ void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes, GifPathId pat
+         ~PacketTimer()
+         {
+             if (active)
+-                runPacketDiagAdd(__rdtsc() - start);
++                runPacketDiagAdd(gsdiag::cycles() - start);
+         }
+-    } packetTimer{m_runDiag, m_runDiag ? __rdtsc() : 0u};
++    } packetTimer{m_runDiag, m_runDiag ? gsdiag::cycles() : 0u};
+     std::lock_guard<std::recursive_mutex> lock(m_stateMutex);
+     if (path == static_cast<GifPathId>(0))
+     {
+@@ -2246,9 +2254,9 @@ void GS::vertexKick(bool drawing)
+         // gow-native-pc (patch 64): GOW_GS_COST=1 splits the per-vertex GFIFO cost (the part that runs on the VU1 worker
+         // thread inside XGKICK) into build / submit / other. Three rdtsc pairs per vertex, ~1 % of the thread.
+         static const bool feDiag = std::getenv("GOW_GS_COST") != nullptr;
+-        const uint64_t fe0 = feDiag ? __rdtsc() : 0u;
++        const uint64_t fe0 = feDiag ? gsdiag::cycles() : 0u;
+         GSPrimitiveBatch batch = buildDrawBatch(needed);
+-        const uint64_t fe1 = feDiag ? __rdtsc() : 0u;
++        const uint64_t fe1 = feDiag ? gsdiag::cycles() : 0u;
+         updatePreferredDisplaySourceForDraw(batch);
+         gowFogDiagDraw(batch); // GOW-Port: PS2X_GS_FOG_DIAG.
+         static const bool fxAny = gowFxNoShadows() || gowFxNoAdditive3d();
+@@ -2264,7 +2272,7 @@ void GS::vertexKick(bool drawing)
+             else
+                 gowFxNoteSkip(fx); // GOW-Port (patch 80): launcher effect switch.
+         }
+-        const uint64_t fe2 = feDiag ? __rdtsc() : 0u;
++        const uint64_t fe2 = feDiag ? gsdiag::cycles() : 0u;
+         if (feDiag)
+             gsFeDiagAdd(fe1 - fe0, fe2 - fe1, fe2 - fe0);
+         recordDrawDebugEventUnlocked(needed);
+diff --git a/PS2Recomp/ps2xRuntime/src/lib/gs/gs_sw_backend.cpp b/PS2Recomp/ps2xRuntime/src/lib/gs/gs_sw_backend.cpp
+index 0ae98ef..728c79a 100644
+--- a/PS2Recomp/ps2xRuntime/src/lib/gs/gs_sw_backend.cpp
++++ b/PS2Recomp/ps2xRuntime/src/lib/gs/gs_sw_backend.cpp
+@@ -21,7 +21,15 @@
+ #include <fstream>
+ #include <iostream>
+ #include <stdexcept>
++// GOW-Port (iOS, zzz-407): <xmmintrin.h> does not exist on ARM; use sse2neon
++// (USE_SSE2NEON) there, the same pattern as ps2_memory.h / ps2_runtime.h.
++#if defined(_MSC_VER)
++#include <intrin.h>
++#elif defined(USE_SSE2NEON)
++#include "sse2neon.h"
++#else
+ #include <xmmintrin.h>
++#endif
+ 
+ using namespace GSInternal;
+ 
+diff --git a/PS2Recomp/ps2xRuntime/src/lib/gs/gs_threaded_backend.cpp b/PS2Recomp/ps2xRuntime/src/lib/gs/gs_threaded_backend.cpp
+index a7e7aef..c5eb01b 100644
+--- a/PS2Recomp/ps2xRuntime/src/lib/gs/gs_threaded_backend.cpp
++++ b/PS2Recomp/ps2xRuntime/src/lib/gs/gs_threaded_backend.cpp
+@@ -16,7 +16,15 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <cstdio>
++// GOW-Port (iOS, zzz-407): <xmmintrin.h> does not exist on ARM; use sse2neon
++// (USE_SSE2NEON) there, the same pattern as ps2_memory.h / ps2_runtime.h.
++#if defined(_MSC_VER)
++#include <intrin.h>
++#elif defined(USE_SSE2NEON)
++#include "sse2neon.h"
++#else
+ #include <xmmintrin.h>
++#endif
+ 
+ namespace
+ {
+@@ -246,7 +254,7 @@ void GSThreadedBackend::PublishLocked()
+     if (m_open.empty())
+         return;
+     static const bool pubDiag = std::getenv("GOW_GS_COST") != nullptr; // patch 64
+-    const uint64_t p0 = pubDiag ? __rdtsc() : 0u;
++    const uint64_t p0 = pubDiag ? gsdiag::cycles() : 0u;
+     uint64_t waitTicks = 0u;
+     std::vector<uint8_t> next;
+     {
+@@ -258,7 +266,7 @@ void GSThreadedBackend::PublishLocked()
+                       { return m_stop || m_pending.size() < m_queueChunkLimit; });
+         if (measure) m_capacityWait.add(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+             GowQueueMetrics::Clock::now() - began).count()), queued);
+-        waitTicks = pubDiag ? __rdtsc() - p0 : 0u;
++        waitTicks = pubDiag ? gsdiag::cycles() - p0 : 0u;
+         m_pending.push_back(std::move(m_open));
+         ++m_published;
+         if (!m_spare.empty())
+@@ -273,7 +281,7 @@ void GSThreadedBackend::PublishLocked()
+     if (m_open.capacity() < kPublishBytes)
+         m_open.reserve(kPublishBytes + 4096u);
+     if (pubDiag)
+-        publishDiagAdd(waitTicks, __rdtsc() - p0);
++        publishDiagAdd(waitTicks, gsdiag::cycles() - p0);
+ }
+ 
+ void GSThreadedBackend::Drain() const
+diff --git a/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp b/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp
+index 3ff212b..33189d9 100644
+--- a/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp
++++ b/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp
+@@ -20,7 +20,15 @@ static bool gowUsePcsx2Vu1(); // GOW_VU1_PCSX2=1, defined before PS2Runtime::ini
+ #include "ps2_iop_host.h"
+ #include "ps2x/iop/iop_subsystem.h"
+ 
++// GOW-Port (iOS, zzz-407): <xmmintrin.h> does not exist on ARM; use sse2neon
++// (USE_SSE2NEON) there, the same pattern as ps2_memory.h / ps2_runtime.h.
++#if defined(_MSC_VER)
++#include <intrin.h>
++#elif defined(USE_SSE2NEON)
++#include "sse2neon.h"
++#else
+ #include <xmmintrin.h>
++#endif
+ #include <iostream>
+ #include <stdexcept>
+ #include <fstream>

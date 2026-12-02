@@ -111,7 +111,10 @@ Pinned dependencies (verified 2026-12-02):
 
 - `zzz-400-ios-cmake.patch` — iOS branches in both CMakeLists (runtime-only
   build, raylib PLATFORM=SDL + SDL2 prefix + ANGLE dir, debug UI off,
-  `ps2EntryRunner` as a static lib).
+  `ps2EntryRunner` as a static lib). The SDL2 prefix is also appended to
+  `CMAKE_FIND_ROOT_PATH`: iOS cross-compiles with
+  `CMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY`, so a prefix outside the SDK
+  sysroot is invisible to `find_package` even on `CMAKE_PREFIX_PATH`.
 - `zzz-401-ios-runtime-entry.patch` — `ps2_ios_runtime.cpp` (new) +
   `main.cpp`: boot body as `ps2_run_boot()`, `main()` guarded off on iOS.
 - `zzz-402-ios-gs-angle.patch` — `gs_gl.cpp`: ANGLE EGL context (16x16 pbuffer,
@@ -125,6 +128,14 @@ Pinned dependencies (verified 2026-12-02):
   `GL_EXT_blend_func_extended`).
 - `zzz-406-ios-touch-overlay.patch` — `gs_host_present.cpp`: raylib touch
   controls overlay (buttons + stick) feeding the injection API.
+- `zzz-407-ios-arm64-intrinsics.patch` — ARM64 build fixes: x86 intrinsic
+  headers → sse2neon under `USE_SSE2NEON` in `gs_frontend.cpp`,
+  `gs_threaded_backend.cpp`, `gs_sw_backend.cpp`, `ps2_runtime.cpp`,
+  `ps2_vu1_native.h` (same pattern as `ps2_memory.h`); direct `__rdtsc()`
+  calls in the two GS files → `gsdiag::cycles()` (0 on ARM); iOS ARM
+  detection forced on — `CMAKE_SYSTEM_PROCESSOR` is not arm64 for an
+  iOS/Ninja configure, so without the override sse2neon is never fetched
+  and `USE_SSE2NEON` is never defined for the device build.
 
 ## Open risks (in order)
 

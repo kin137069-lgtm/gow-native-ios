@@ -51,7 +51,7 @@ diff --git a/PS2Recomp/ps2xRuntime/CMakeLists.txt b/PS2Recomp/ps2xRuntime/CMakeL
  option(PS2X_VITA_CREATE_PACKAGE "Create Vita eboot/vpk targets" ON)
  set(PS2X_VITA_APP_NAME "PS2 Retro X" CACHE STRING "Display name for the Vita bubble")
  set(PS2X_VITA_TITLEID "RANJ00001" CACHE STRING "9-character Vita title id")
-@@ -75,6 +87,15 @@ else()
+@@ -75,6 +87,19 @@ else()
          set(PLATFORM "Android" CACHE STRING "" FORCE)
      endif()
  
@@ -61,6 +61,10 @@ diff --git a/PS2Recomp/ps2xRuntime/CMakeLists.txt b/PS2Recomp/ps2xRuntime/CMakeL
 +        set(PLATFORM "SDL" CACHE STRING "" FORCE)
 +        if(PS2X_SDL2_PREFIX)
 +            list(PREPEND CMAKE_PREFIX_PATH "${PS2X_SDL2_PREFIX}")
++            # iOS cross-compiles with CMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY, so a prefix
++            # outside the SDK sysroot is invisible to find_package even on
++            # CMAKE_PREFIX_PATH; make it a find root too.
++            list(APPEND CMAKE_FIND_ROOT_PATH "${PS2X_SDL2_PREFIX}")
 +        endif()
 +    endif()
 +
