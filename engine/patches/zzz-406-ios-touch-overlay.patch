@@ -1,0 +1,259 @@
+From: Muse <muse@local>
+Date: 2026-12-02
+Subject: [PATCH] iOS port: touch controls overlay (patch zzz-406)
+
+Virtual gamepad drawn in the present step (after the frame, before
+EndDrawing) and feeding the patch-404 injection API every frame. Layout
+(screen fractions, so it adapts to rotation): floating left stick
+(touch-down = anchor, drag = deflection, 0.12 dead zone) bottom-left,
+face buttons (Triangle/Circle/Cross/Square shapes) bottom-right, d-pad
+above the stick (magic selection), L1/L2 top-left, R1/R2 top-right,
+Start/Select/Rage (L3+R3 together) top-centre. Raylib exposes no touch
+phases, so touches are tracked by id across frames: a new id is a
+touch-down, a missing id a lift. Held buttons are reported as a bitmask
+every frame, so chords reach the pad (and the QTE-hold/auto-QTE passes)
+instead of taps. GoW 1 does not use the right stick, so it stays centred.
+iOS-only (TARGET_OS_IPHONE); desktop behaviour is unchanged.
+
+diff --git a/PS2Recomp/ps2xRuntime/src/lib/gs/gs_host_present.cpp b/PS2Recomp/ps2xRuntime/src/lib/gs/gs_host_present.cpp
+--- a/PS2Recomp/ps2xRuntime/src/lib/gs/gs_host_present.cpp
++++ b/PS2Recomp/ps2xRuntime/src/lib/gs/gs_host_present.cpp
+@@ -5,9 +5,15 @@
+ #include "runtime/gow_ajustes_vivo.h"
+ #include "runtime/gow_logic_present.h"
+ #include "runtime/ps2_perf.h"
++#include "runtime/ps2_touch.h"
+ #include "ps2_log.h"
+ 
++#if defined(__APPLE__)
++#include <TargetConditionals.h>
++#endif
++
+ #include <algorithm>
++#include <cmath>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
+@@ -386,6 +392,212 @@ static void drawRendererFailure(GSSharedPresent::RendererFailure failure)
+     }
+ }
+ 
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++namespace
++{
++    // GOW-Port (iOS): touch controls overlay. The game frame is 16:9; the phone is 19.5:9,
++    // so the controls sit over the frame edges, translucent, like a mobile gamepad. Held
++    // buttons are reported every frame (ps2SetTouchPadState) so chords reach the pad; the
++    // left stick is floating (touch-down = anchor, drag = deflection). GoW 1 does not use
++    // the right stick, so it stays centred. Raylib exposes no touch phases, so touches
++    // are tracked by id across frames: a new id is a touch-down, a missing id a lift.
++    struct TouchButton
++    {
++        uint16_t bit; // Ps2TouchButton bit (0 = unused)
++        float fx, fy; // centre, screen fraction
++        float fr; // radius, fraction of the screen width
++        const char *label; // drawn text; nullptr = a face-button shape (kind selects it)
++        int kind; // 0 text, 1 triangle, 2 circle, 3 cross, 4 square, 5 d-pad direction
++        float angle; // d-pad direction: 0 up, 90 right, 180 down, 270 left (degrees)
++    };
++
++    struct ActiveTouch
++    {
++        int id = -1;
++        uint16_t bit = 0; // held Ps2TouchButton bit(s), if any (0 = none)
++        bool stick = false;
++        float anchorX = 0.0f, anchorY = 0.0f; // stick anchor (screen points)
++    };
++
++    constexpr int kMaxTouches = 10;
++    ActiveTouch s_touches[kMaxTouches];
++    float s_stickX = 0.0f, s_stickY = 0.0f; // left-stick deflection, -1..1
++
++    float clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
++
++    void drawTouchOverlay()
++    {
++        const float w = static_cast<float>(GetScreenWidth());
++        const float h = static_cast<float>(GetScreenHeight());
++        const float stickR = clampf(std::min(0.11f * h, 0.085f * w), 48.0f, 84.0f);
++        const float btnR = clampf(0.032f * w, 24.0f, 34.0f);
++        const float faceGap = clampf(0.055f * w, 48.0f, 62.0f);
++        const float shR = clampf(0.026f * w, 20.0f, 28.0f);
++        const float padGap = faceGap * 0.9f;
++
++        // Layout, screen fractions: stick bottom-left, face buttons bottom-right (diamond),
++        // d-pad above the stick (magic selection), shoulders top corners, Start/Select/Rage
++        // (L3+R3) top-centre.
++        const TouchButton buttons[] = {
++            {kTouchL1, 0.08f, 0.10f, shR / w, "L1", 0, 0.0f},
++            {kTouchL2, 0.17f, 0.10f, shR / w, "L2", 0, 0.0f},
++            {kTouchR1, 0.92f, 0.10f, shR / w, "R1", 0, 0.0f},
++            {kTouchR2, 0.83f, 0.10f, shR / w, "R2", 0, 0.0f},
++            {kTouchSelect, 0.44f, 0.08f, shR / w, "SEL", 0, 0.0f},
++            {kTouchStart, 0.56f, 0.08f, shR / w, "START", 0, 0.0f},
++            {static_cast<uint16_t>(kTouchL3 | kTouchR3), 0.50f, 0.08f, shR / w, "RAGE", 0, 0.0f},
++            {kTouchUp, 0.13f, 0.36f - padGap / h, padGap / w, nullptr, 5, 0.0f},
++            {kTouchRight, 0.13f + padGap / w, 0.36f, padGap / w, nullptr, 5, 90.0f},
++            {kTouchDown, 0.13f, 0.36f + padGap / h, padGap / w, nullptr, 5, 180.0f},
++            {kTouchLeft, 0.13f - padGap / w, 0.36f, padGap / w, nullptr, 5, 270.0f},
++            {kTouchTriangle, 0.88f, 0.72f - faceGap / h, btnR / w, nullptr, 1, 0.0f},
++            {kTouchCircle, 0.88f + faceGap / w, 0.72f, btnR / w, nullptr, 2, 0.0f},
++            {kTouchCross, 0.88f, 0.72f + faceGap / h, btnR / w, nullptr, 3, 0.0f},
++            {kTouchSquare, 0.88f - faceGap / w, 0.72f, btnR / w, nullptr, 4, 0.0f},
++        };
++
++        // Match the current touches to the tracked ones by id; a new id is assigned the
++        // control under it (buttons first, then the stick zone: left third, lower half).
++        const int count = GetTouchPointCount();
++        for (int i = 0; i < kMaxTouches; ++i)
++        {
++            bool present = false;
++            for (int j = 0; j < count; ++j)
++                if (GetTouchPointId(j) == s_touches[i].id)
++                    present = true;
++            if (!present)
++                s_touches[i] = ActiveTouch{};
++        }
++        uint16_t held = 0;
++        for (int j = 0; j < count; ++j)
++        {
++            const int id = GetTouchPointId(j);
++            const Vector2 pos = GetTouchPosition(j);
++            ActiveTouch *touch = nullptr;
++            for (int i = 0; i < kMaxTouches; ++i)
++                if (s_touches[i].id == id)
++                    touch = &s_touches[i];
++            if (!touch)
++            {
++                for (int i = 0; i < kMaxTouches && !touch; ++i)
++                    if (s_touches[i].id == -1)
++                        touch = &s_touches[i];
++                if (!touch)
++                    continue;
++                touch->id = id;
++                for (const TouchButton &b : buttons)
++                {
++                    const float bx = b.fx * w, by = b.fy * h, br = b.fr * w;
++                    const float dx = pos.x - bx, dy = pos.y - by;
++                    if (dx * dx + dy * dy <= br * br)
++                    {
++                        touch->bit = b.bit;
++                        break;
++                    }
++                }
++                if (touch->bit == 0 && pos.x < 0.40f * w && pos.y > 0.45f * h)
++                {
++                    touch->stick = true;
++                    touch->anchorX = clampf(pos.x, stickR, w - stickR);
++                    touch->anchorY = clampf(pos.y, stickR, h - stickR);
++                }
++                if (touch->bit == 0 && !touch->stick)
++                {
++                    touch->id = -1; // not on a control: ignore this touch
++                    continue;
++                }
++            }
++            held |= touch->bit;
++            if (touch->stick)
++            {
++                float dx = (pos.x - touch->anchorX) / stickR;
++                float dy = (pos.y - touch->anchorY) / stickR;
++                const float len = std::sqrt(dx * dx + dy * dy);
++                if (len > 1.0f)
++                {
++                    dx /= len;
++                    dy /= len;
++                }
++                // Dead zone: a resting finger does not drift the stick.
++                if (std::sqrt(dx * dx + dy * dy) < 0.12f)
++                {
++                    dx = 0.0f;
++                    dy = 0.0f;
++                }
++                s_stickX = dx;
++                s_stickY = dy;
++            }
++        }
++        bool stickHeld = false;
++        for (int i = 0; i < kMaxTouches; ++i)
++            stickHeld = stickHeld || s_touches[i].stick;
++        if (!stickHeld)
++        {
++            s_stickX = 0.0f;
++            s_stickY = 0.0f;
++        }
++        ps2SetTouchPadState(held, s_stickX, s_stickY, 0.0f, 0.0f);
++
++        // Draw the controls, translucent; a held button (or the stick knob) is brighter.
++        const Color fill = ColorAlpha(WHITE, 0.10f);
++        const Color fillHeld = ColorAlpha(WHITE, 0.28f);
++        const Color edge = ColorAlpha(WHITE, 0.35f);
++        const Color text = ColorAlpha(WHITE, 0.55f);
++        for (const TouchButton &b : buttons)
++        {
++            const float bx = b.fx * w, by = b.fy * h, br = b.fr * w;
++            const bool pressed = (held & b.bit) != 0;
++            DrawCircle(static_cast<int>(bx), static_cast<int>(by), br, pressed ? fillHeld : fill);
++            DrawCircleLines(static_cast<int>(bx), static_cast<int>(by), br, edge);
++            const float s = br * 0.55f;
++            if (b.kind == 0 && b.label)
++            {
++                const int size = 16;
++                DrawText(b.label, static_cast<int>(bx - MeasureText(b.label, size) / 2), static_cast<int>(by - size / 2), size, text);
++            }
++            else if (b.kind == 1) // triangle
++                DrawTriangleLines(Vector2{bx, by - s}, Vector2{bx + s, by + s * 0.8f}, Vector2{bx - s, by + s * 0.8f}, text);
++            else if (b.kind == 2) // circle
++                DrawCircleLines(static_cast<int>(bx), static_cast<int>(by), s, text);
++            else if (b.kind == 3) // cross
++            {
++                DrawLine(static_cast<int>(bx - s), static_cast<int>(by - s), static_cast<int>(bx + s), static_cast<int>(by + s), text);
++                DrawLine(static_cast<int>(bx + s), static_cast<int>(by - s), static_cast<int>(bx - s), static_cast<int>(by + s), text);
++            }
++            else if (b.kind == 4) // square
++                DrawRectangleLines(static_cast<int>(bx - s), static_cast<int>(by - s), static_cast<int>(2 * s), static_cast<int>(2 * s), text);
++            else if (b.kind == 5) // d-pad direction arrow
++            {
++                const float a = b.angle * 3.14159265f / 180.0f;
++                const float ux = std::sin(a), uy = -std::cos(a);
++                const float px = -uy, py = ux;
++                DrawTriangle(Vector2{bx + ux * s, by + uy * s}, Vector2{bx - ux * s * 0.7f + px * s * 0.7f, by - uy * s * 0.7f + py * s * 0.7f},
++                             Vector2{bx - ux * s * 0.7f - px * s * 0.7f, by - uy * s * 0.7f - py * s * 0.7f}, pressed ? fillHeld : text);
++            }
++        }
++        // Left stick: base at its anchor (floating), knob at the deflection.
++        for (int i = 0; i < kMaxTouches; ++i)
++        {
++            if (!s_touches[i].stick)
++                continue;
++            const float ax = s_touches[i].anchorX, ay = s_touches[i].anchorY;
++            DrawCircle(static_cast<int>(ax), static_cast<int>(ay), stickR, fill);
++            DrawCircleLines(static_cast<int>(ax), static_cast<int>(ay), stickR, edge);
++            DrawCircle(static_cast<int>(ax + s_stickX * stickR * 0.6f), static_cast<int>(ay + s_stickY * stickR * 0.6f), stickR * 0.45f, fillHeld);
++            DrawCircleLines(static_cast<int>(ax + s_stickX * stickR * 0.6f), static_cast<int>(ay + s_stickY * stickR * 0.6f), stickR * 0.45f, edge);
++        }
++        if (!stickHeld)
++        {
++            // Idle stick: faint base where the stick appears, so its place is visible.
++            const float ax = 0.13f * w, ay = 0.74f * h;
++            DrawCircle(static_cast<int>(ax), static_cast<int>(ay), stickR, fill);
++            DrawCircleLines(static_cast<int>(ax), static_cast<int>(ay), stickR, edge);
++            DrawCircle(static_cast<int>(ax), static_cast<int>(ay), stickR * 0.45f, fill);
++        }
++    }
++}
++#endif
++
+ GSHostPresentation::View GSHostPresentation::renderFrame(GS &gs, uint64_t vsyncTick, const std::function<void()> &overlay)
+ {
+     View selected;
+@@ -473,6 +685,9 @@ GSHostPresentation::View GSHostPresentation::renderFrame(GS &gs, uint64_t vsyncT
+     gowCuadroDibujar(destination.x, destination.y, destination.width, destination.height); // GOW-Port
+     if (overlay)
+         overlay();
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++    drawTouchOverlay(); // GOW-Port (iOS): virtual gamepad, drawn over the frame
++#endif
+     // GOW-Port: GOW_HOST_SHOT=<n>: at host frame n write the window's back buffer (what is about to be shown) to
+     // host_shot.png in the working directory, plus the frame / window sizes, to check presentation without a desktop grab.
+     static const long hostShotAt = [] { const char *v = std::getenv("GOW_HOST_SHOT"); return v ? std::atol(v) : -1L; }();
