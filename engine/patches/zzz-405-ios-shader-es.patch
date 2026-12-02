@@ -1,0 +1,195 @@
+From: Muse <muse@local>
+Date: 2026-12-02
+Subject: [PATCH] iOS port: GS shaders on ES 3.00 (patch zzz-405)
+
+ANGLE/Metal exposes ES 3.0 maximum, and its extension list (DisplayMtl.mm)
+does not advertise GL_EXT_blend_func_extended, so the GS raster shaders -
+written for `#version 430 core` with a dual-source second output
+(`layout(location = 0, index = 1) out vec4 oBlend`) - cannot compile as-is.
+
+BuildRasterProgram (gs_shader_program.h, only included by gs_hw_backend.cpp)
+rewrites the shaders on iOS: the `#version 430 core` line is stripped and
+`#version 300 es` + highp float/int precision + `#define GOW_ES300 1` is
+prepended to the first string of each list. The shader bodies are otherwise
+ES 3.00-compatible (texelFetch, usampler2D, dFdx/dFdy, noperspective/flat,
+integer ops; no SSBOs, no images).
+
+The dual-source output is the only construct that needs more: it carries
+the source-alpha factor `f` for draws whose blend factor is C = As
+(blendState: sf = kSrc1Alpha). On iOS those draws are blended in-shader
+instead - the fragment shader mixes with the destination (bound as uDest,
+new uniform uInShaderBlend) and the fixed-function blend becomes a replace
+- while the soft-blend path (uSwBlend, already fully in-shader) and the
+constant-factor path are unchanged. The `index` qualifier is not valid in
+GLSL ES 3.00 at all, so the oBlend declaration is guarded out on ES.
+Desktop behaviour is unchanged: no GOW_ES300 define, the oBlend path and
+the dual-source blend function are used as before.
+
+diff --git a/PS2Recomp/ps2xRuntime/src/lib/gs/gpu/gs_hw_backend.cpp b/PS2Recomp/ps2xRuntime/src/lib/gs/gpu/gs_hw_backend.cpp
+--- a/PS2Recomp/ps2xRuntime/src/lib/gs/gpu/gs_hw_backend.cpp
++++ b/PS2Recomp/ps2xRuntime/src/lib/gs/gpu/gs_hw_backend.cpp
+@@ -43,6 +43,9 @@ extern "C"
+ #include <string>
+ #include <unordered_map>
+ #include <vector>
++#if defined(__APPLE__)
++#include <TargetConditionals.h>
++#endif
+ #if defined(_M_X64) || defined(__x86_64__) // gow-native-pc (patch 62): GOW_GS_COST=1 timing
+ #if defined(_MSC_VER)
+ #include <intrin.h>
+@@ -107,8 +110,14 @@ flat in vec4 vColFlat;
+ noperspective in vec3 vSTQ;
+ noperspective in vec2 vUV;
+ flat in vec4 vUVClamp;
++#ifdef GOW_ES300
++// GOW-Port (iOS): no dual-source blending on ES 3.0 (ANGLE/Metal does not advertise
++// GL_EXT_blend_func_extended); the `index` qualifier is not valid in GLSL ES 3.00 at all.
++layout(location = 0) out vec4 oColor;
++#else
+ layout(location = 0, index = 0) out vec4 oColor;
+ layout(location = 0, index = 1) out vec4 oBlend;
++#endif
+ uniform sampler2D uTex;
+ uniform vec2 uTexSize;   // size the sampled image is normalised by (render targets: their own size)
+ uniform vec2 uTexDim;    // TEX0 TW/TH: size STQ coordinates are scaled by
+@@ -223,6 +232,9 @@ uniform int uAte, uAtst, uAref;
+ uniform int uFailTint; // debug: GOW_GS_HW_FAILTINT paints alpha-test failing fragments magenta
+ uniform int uPass; // 0 = no alpha test, 1 = keep passing fragments, 2 = keep failing fragments
+ uniform float uBlendScale; // 1/128 style: alpha factor = min(a * scale, 1)
++#ifdef GOW_ES300
++uniform int uInShaderBlend; // 1 = blend the source-alpha factor in-shader (no dual-source blending)
++#endif
+ 
+ float clamp255(float v) { return clamp(floor(v), 0.0, 255.0); }
+ 
+@@ -428,7 +440,18 @@ void main()
+         rgb = vec3(float(zFrag & 255u), float((zFrag >> 8) & 255u), float((zFrag >> 16) & 255u));
+     oColor = vec4(rgb / 255.0, a / 255.0);
+     float f = min(a * uBlendScale, 1.0);
++#ifdef GOW_ES300
++    // GOW-Port (iOS): no dual-source blending on ES 3.0. When the draw's factor is the source
++    // alpha, the C++ side sets uInShaderBlend and a replace blend function, and the mix with
++    // the destination (bound as uDest) happens here instead of in the fixed-function blend.
++    if (uInShaderBlend != 0)
++    {
++        vec4 d2 = floor(texelFetch(uDest, ivec2(gl_FragCoord.xy), 0) * 255.0 + 0.5);
++        oColor.rgb = (rgb * f + d2.rgb * (1.0 - f)) / 255.0;
++    }
++#else
+     oBlend = vec4(f);
++#endif
+ }
+ )";
+ 
+@@ -681,7 +704,7 @@ struct GSHwBackend::Impl
+           locAte = -1, locFailTint = -1, locAtst = -1, locAref = -1, locPass = -1, locBlendScale = -1, locRtTex24 = -1, locRtClamp = -1, locPxScale = -1, locAniso = -1, locTa0 = -1, locTa1 = -1, locReinterp = -1, locDate = -1, locDatm = -1, locDest = -1, locZTex = -1, locZMax = -1, locTables = -1, locRtColor = -1, locPalette = -1, locTexFmt = -1, locTexFmt2 = -1,
+           locRtFmt = -1, locRtFmt2 = -1, locTex0 = -1, locRtPx = -1, locAem = -1;
+     GLint locIndexed = -1, locLinear = -1, locWrap = -1, locIdxPalette = -1;
+-    GLint locSwBlend = -1, locColClamp = -1, locAbcd = -1, locFix = -1, locZAlias = -1, locZAliasWrite = -1, locZAliasMax = -1;
++    GLint locSwBlend = -1, locColClamp = -1, locAbcd = -1, locFix = -1, locZAlias = -1, locZAliasWrite = -1, locZAliasMax = -1, locInShaderBlend = -1;
+ 
+     GLuint tableTex = 0, paletteTex = 0;
+     GLuint presentProgram = 0, presentVao = 0, presentFbo = 0, presentTex = 0;
+@@ -929,6 +952,7 @@ struct GSHwBackend::Impl
+         locTex0 = loc("uTex0"); locRtPx = loc("uRtPx");
+         locIndexed = loc("uIndexed"); locLinear = loc("uLinear"); locWrap = loc("uWrap"); locIdxPalette = loc("uIdxPalette");
+         locSwBlend = loc("uSwBlend"); locColClamp = loc("uColClamp"); locAbcd = loc("uAbcd"); locFix = loc("uFix");
++        locInShaderBlend = loc("uInShaderBlend");
+         locZAlias = loc("uZAlias"); locZAliasWrite = loc("uZAliasWrite"); locZAliasMax = loc("uZAliasMax");
+         locRtTex24 = loc("uRtTex24"); locRtClamp = loc("uRtClamp"); locPxScale = loc("uPxScale"); locAniso = loc("uAniso"); locTa0 = loc("uTa0"); locTa1 = loc("uTa1"); locAem = loc("uAem");
+ 
+@@ -3261,11 +3285,23 @@ struct GSHwBackend::Impl
+         }
+         if (softBlend || zAliasWrite) // the shader produces the final colour (a Z write replaces the colour word)
+             blend = false;
++        // GOW-Port (iOS): ANGLE/Metal has no dual-source blending, so a draw whose factor is
++        // the source alpha (C = As) is blended in the shader instead: the fixed-function
++        // blend becomes a replace and the shader mixes with the destination itself (uDest).
++        // On desktop the real dual-source path is used and this stays false.
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++        const bool inShaderBlend = blend && sf == kSrc1Alpha;
++#else
++        const bool inShaderBlend = false;
++#endif
+         if (blend)
+         {
+             g.Enable(kBlend);
+             g.BlendEquationSeparate(equation, kFuncAdd);
+-            g.BlendFuncSeparate(sf, df, kOne, kZero);
++            if (inShaderBlend)
++                g.BlendFuncSeparate(kOne, kZero, kOne, kZero);
++            else
++                g.BlendFuncSeparate(sf, df, kOne, kZero);
+             if (wrapCount)
+                 g.BlendColor(wrapAmount[0], wrapAmount[1], wrapAmount[2], 0.0f);
+             else
+@@ -3287,13 +3323,14 @@ struct GSHwBackend::Impl
+             g.Uniform1i(locDatm, ((c.test >> 15) & 1u) != 0u ? 1 : 0);
+             const uint64_t al = c.alpha;
+             g.Uniform1i(locSwBlend, softBlend && !zAliasWrite ? 1 : 0);
++            g.Uniform1i(locInShaderBlend, inShaderBlend ? 1 : 0);
+             g.Uniform1i(locColClamp, (s.colclamp & 1u) != 0u ? 1 : 0);
+             g.Uniform4i(locAbcd, static_cast<GLint>(al & 3u), static_cast<GLint>((al >> 2) & 3u), static_cast<GLint>((al >> 4) & 3u), static_cast<GLint>((al >> 6) & 3u));
+             g.Uniform1f(locFix, static_cast<float>((al >> 32) & 0xFFu));
+             g.Uniform1i(locZAlias, zAlias ? 1 + static_cast<GLint>(ztst) : 0);
+             g.Uniform1i(locZAliasWrite, zAliasWrite ? 1 : 0);
+             g.Uniform1f(locZAliasMax, zMaxFor(c.zbuf.psm));
+-            if (date || softBlend || zAlias)
++            if (date || softBlend || zAlias || inShaderBlend)
+             {
+                 g.ActiveTexture(kTexture0 + 4);
+                 g.BindTexture(kTexture2D, rt.color);
+diff --git a/PS2Recomp/ps2xRuntime/src/lib/gs/gpu/gs_shader_program.h b/PS2Recomp/ps2xRuntime/src/lib/gs/gpu/gs_shader_program.h
+--- a/PS2Recomp/ps2xRuntime/src/lib/gs/gpu/gs_shader_program.h
++++ b/PS2Recomp/ps2xRuntime/src/lib/gs/gpu/gs_shader_program.h
+@@ -3,6 +3,12 @@
+ #include "gs_gl.h"
+ #include <cstdio>
+ #include <initializer_list>
++#include <string>
++#include <vector>
++
++#if defined(__APPLE__)
++#include <TargetConditionals.h>
++#endif
+ 
+ namespace GSGL
+ {
+@@ -13,7 +19,36 @@ inline GLuint BuildRasterProgram(const Api &g, std::initializer_list<const char
+     const auto compile = [&](GLenum type, std::initializer_list<const char *> source) {
+         const GLuint shader = g.CreateShader(type);
+         if (!shader) return GLuint{0};
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++        // GOW-Port (iOS): ANGLE/Metal is ES 3.0 only. The GS shaders are written for
++        // `#version 430 core`; rewrite the version line to `#version 300 es` with the
++        // precision qualifiers ES requires in fragment shaders and define GOW_ES300 for
++        // the shader-side ES branches (no dual-source blending, in-shader blend). The
++        // shader bodies are ES 3.00-compatible otherwise (texelFetch, usampler2D,
++        // dFdx/dFdy, noperspective/flat, integer ops; no SSBOs, no images). Only the
++        // first string in the list gets the header (the #version line must be first).
++        std::vector<std::string> rewritten;
++        std::vector<const char *> sources;
++        bool first = true;
++        for (const char *s : source)
++        {
++            std::string out(s);
++            const std::string version = "#version 430 core";
++            const size_t pos = out.find(version);
++            if (pos != std::string::npos)
++                out.replace(pos, version.size(), "");
++            if (first)
++            {
++                out = "#version 300 es\nprecision highp float;\nprecision highp int;\n#define GOW_ES300 1\n" + out;
++                first = false;
++            }
++            rewritten.push_back(std::move(out));
++            sources.push_back(rewritten.back().c_str());
++        }
++        g.ShaderSource(shader, static_cast<GLsizei>(sources.size()), sources.data(), nullptr);
++#else
+         g.ShaderSource(shader, static_cast<GLsizei>(source.size()), source.begin(), nullptr);
++#endif
+         g.CompileShader(shader);
+         GLint ok = 0;
+         g.GetShaderiv(shader, kCompileStatus, &ok);
