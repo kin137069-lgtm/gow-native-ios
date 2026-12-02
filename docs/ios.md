@@ -16,8 +16,14 @@ desktop chain). Nothing here touches the desktop build.
   `release-2.32.10`, prebuilt by the workflow into a prefix passed with
   `CMAKE_PREFIX_PATH`. SDL2 on iOS gives the window (EAGL) — the same stack
   BlueWake and Luigi's Mansion already run on this phone. Audio stays on
-  raylib/miniaudio (CoreAudio backend); no `SUPPORT_MODULE_RAUDIO=OFF`
-  (that was a Switch-only limitation).
+  raylib/miniaudio (iOS backend, AVAudioSession); no `SUPPORT_MODULE_RAUDIO=OFF`
+  (that was a Switch-only limitation). miniaudio's iOS backend includes
+  `<AVFoundation/AVFoundation.h>`, which is Objective-C only, so on iOS
+  raylib's `raudio.c` compiles as Objective-C and `ps2_audio_device.cpp`
+  (the only other file including miniaudio.h) as Objective-C++
+  (`zzz-408`, `enable_language(OBJC OBJCXX)` in the iOS CMake branch). The
+  frameworks (AVFoundation, AudioToolbox, CoreAudio) are already linked by
+  the Swift launcher's Xcode project.
 - **GS renderer:** ANGLE, Metal backend, from jeremyfa/build-angle (pinned
   release `angle-5b05c5b`: `libEGL.xcframework` + `libGLESv2.xcframework`,
   `ios_deployment_target 16.0`). The workflow downloads it and passes

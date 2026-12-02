@@ -51,6 +51,11 @@ jobs:
         run: python3 tools/pipeline/ios.py --stages tools,fetch,angle,sdl2,runtime-check --jobs 2
   full:
     if: github.event_name == 'workflow_dispatch' && inputs.full
+    # Runs after runtime-check: GitHub's macOS arm64 pool is thin (run 46947434038's
+    # full job was cancelled un-started — "not acquired by Runner ... capacity
+    # constraints"), and the two jobs queued at once compete for the same runners.
+    # Serialising also skips a pointless 8.5 GB full build when the runtime fails.
+    needs: runtime-check
     runs-on: macos-15
     timeout-minutes: 360
     env:

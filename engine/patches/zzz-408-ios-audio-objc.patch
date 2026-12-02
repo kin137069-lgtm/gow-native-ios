@@ -1,0 +1,66 @@
+iOS audio: compile raylib's raudio.c as Objective-C and ps2_audio_device.cpp as Objective-C++.
+
+miniaudio's iOS backend (MA_APPLE_MOBILE) includes <AVFoundation/AVFoundation.h>
+for AVAudioSession, which is Objective-C only. The iOS runtime-check build (run
+46947434038) died compiling raylib's raudio.c as plain C: the Foundation headers
+fail with "unknown type name 'NSString'" (miniaudio.h:31811 -> AVFoundation.h).
+ps2_audio_device.cpp includes raylib's miniaudio.h directly, so it hits the same
+failure next — it is the only other file in the runtime that includes miniaudio.h.
+
+Fix, all in the runtime's own CMakeLists (no raylib fork, no new files):
+enable_language(OBJC OBJCXX) in the iOS branch before raylib is fetched;
+raudio.c gets LANGUAGE OBJC via set_property SOURCE DIRECTORY (verified locally
+with a minimal CMake project: the file compiles as OBJC, C/C++ files keep their
+language, and no linker-language conflict appears for the C+OBJC raylib target
+or the CXX+OBJCXX ps2_runtime target); ps2_audio_device.cpp gets LANGUAGE
+OBJCXX via set_source_files_properties in the same directory as its target.
+No framework changes: the Swift launcher's Xcode project already links
+AVFoundation, AudioToolbox and CoreAudio.
+
+diff --git a/PS2Recomp/ps2xRuntime/CMakeLists.txt b/PS2Recomp/ps2xRuntime/CMakeLists.txt
+index 74f3fd6..dfc483b 100644
+--- a/PS2Recomp/ps2xRuntime/CMakeLists.txt
++++ b/PS2Recomp/ps2xRuntime/CMakeLists.txt
+@@ -98,6 +98,11 @@ else()
+             # CMAKE_PREFIX_PATH; make it a find root too.
+             list(APPEND CMAKE_FIND_ROOT_PATH "${PS2X_SDL2_PREFIX}")
+         endif()
++        # GOW-Port (iOS): miniaudio's iOS backend uses AVFoundation (AVAudioSession),
++        # which is Objective-C only; raudio.c and ps2_audio_device.cpp must compile
++        # as Objective-C / Objective-C++ (zzz-408). Enable the languages here so
++        # CMake finds the ObjC compilers for the iOS sysroot before raylib is added.
++        enable_language(OBJC OBJCXX)
+     endif()
+ 
+     FetchContent_Declare(
+@@ -109,6 +114,17 @@ else()
+     )
+     FetchContent_MakeAvailable(raylib)
+ 
++    if(PS2X_IS_IOS)
++        # GOW-Port (iOS): raylib's raudio.c includes miniaudio, whose iOS backend
++        # includes <AVFoundation/AVFoundation.h> — Objective-C only, so plain C
++        # compilation fails with "unknown type name 'NSString'". Compile raudio.c
++        # as Objective-C. (Upstream raylib has no iOS target; set_property SOURCE
++        # DIRECTORY needs CMake 3.19+, and the CI runner installs a current CMake.)
++        set_property(SOURCE "${raylib_SOURCE_DIR}/src/raudio.c"
++                     DIRECTORY "${raylib_SOURCE_DIR}/src"
++                     PROPERTY LANGUAGE OBJC)
++    endif()
++
+     if(PS2X_ENABLE_DEBUG_UI AND NOT PS2X_IS_ANDROID AND NOT PS2X_IS_IOS)
+         FetchContent_Declare(
+             imgui
+@@ -539,6 +555,12 @@ if(PS2X_IS_IOS)
+     add_library(ps2EntryRunner STATIC
+         ${RUNNER_SRC_FILES}
+     )
++    # GOW-Port (iOS): ps2_audio_device.cpp includes raylib's miniaudio.h directly,
++    # whose iOS backend includes <AVFoundation/AVFoundation.h> — Objective-C only,
++    # so it needs Objective-C++ too (same failure as raudio.c above, zzz-408).
++    # The frameworks themselves (AVFoundation, AudioToolbox, CoreAudio) are
++    # already linked by the Swift launcher's Xcode project.
++    set_source_files_properties(src/lib/ps2_audio_device.cpp PROPERTIES LANGUAGE OBJCXX)
+ elseif(PS2X_IS_ANDROID)
+     add_library(ps2EntryRunner SHARED
+         ${RUNNER_SRC_FILES}
