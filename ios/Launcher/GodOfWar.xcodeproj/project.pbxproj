@@ -1,0 +1,397 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		300000000000000000000001 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000001 /* AppDelegate.swift */; };
+		300000000000000000000002 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000002 /* ViewController.swift */; };
+		300000000000000000000003 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000006 /* Assets.xcassets */; };
+		300000000000000000000004 /* libEGL.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 200000000000000000000008 /* libEGL.xcframework */; };
+		300000000000000000000005 /* libGLESv2.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 200000000000000000000009 /* libGLESv2.xcframework */; };
+		300000000000000000000006 /* libEGL.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 200000000000000000000008 /* libEGL.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		300000000000000000000007 /* libGLESv2.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 200000000000000000000009 /* libGLESv2.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		300000000000000000000010 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 200000000000000000000010 /* Metal.framework */; };
+		300000000000000000000011 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 200000000000000000000011 /* QuartzCore.framework */; };
+		300000000000000000000012 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 200000000000000000000012 /* UIKit.framework */; };
+		300000000000000000000013 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 200000000000000000000013 /* Foundation.framework */; };
+		300000000000000000000014 /* CoreAudio.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 200000000000000000000014 /* CoreAudio.framework */; };
+		300000000000000000000015 /* AudioToolbox.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 200000000000000000000015 /* AudioToolbox.framework */; };
+		300000000000000000000016 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 200000000000000000000016 /* AVFoundation.framework */; };
+		300000000000000000000017 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 200000000000000000000017 /* CoreGraphics.framework */; };
+		300000000000000000000018 /* CoreMotion.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 200000000000000000000018 /* CoreMotion.framework */; };
+		300000000000000000000019 /* GameController.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 200000000000000000000019 /* GameController.framework */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		400000000000000000000004 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				300000000000000000000006 /* libEGL.xcframework in Embed Frameworks */,
+				300000000000000000000007 /* libGLESv2.xcframework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		200000000000000000000001 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		200000000000000000000002 /* ViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
+		200000000000000000000003 /* GodOfWar-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GodOfWar-Bridging-Header.h; sourceTree = "<group>"; };
+		200000000000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		200000000000000000000005 /* GodOfWar.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = GodOfWar.entitlements; sourceTree = "<group>"; };
+		200000000000000000000006 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		200000000000000000000007 /* GodOfWar.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GodOfWar.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000000000000000000008 /* libEGL.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = "$(ANGLE_DIR)/libEGL.xcframework"; sourceTree = "<absolute>"; };
+		200000000000000000000009 /* libGLESv2.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = "$(ANGLE_DIR)/libGLESv2.xcframework"; sourceTree = "<absolute>"; };
+		200000000000000000000010 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		200000000000000000000011 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		200000000000000000000012 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
+		200000000000000000000013 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
+		200000000000000000000014 /* CoreAudio.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreAudio.framework; path = System/Library/Frameworks/CoreAudio.framework; sourceTree = SDKROOT; };
+		200000000000000000000015 /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
+		200000000000000000000016 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
+		200000000000000000000017 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		200000000000000000000018 /* CoreMotion.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreMotion.framework; path = System/Library/Frameworks/CoreMotion.framework; sourceTree = SDKROOT; };
+		200000000000000000000019 /* GameController.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = GameController.framework; path = System/Library/Frameworks/GameController.framework; sourceTree = SDKROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		400000000000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				300000000000000000000004 /* libEGL.xcframework in Frameworks */,
+				300000000000000000000005 /* libGLESv2.xcframework in Frameworks */,
+				300000000000000000000010 /* Metal.framework in Frameworks */,
+				300000000000000000000011 /* QuartzCore.framework in Frameworks */,
+				300000000000000000000012 /* UIKit.framework in Frameworks */,
+				300000000000000000000013 /* Foundation.framework in Frameworks */,
+				300000000000000000000014 /* CoreAudio.framework in Frameworks */,
+				300000000000000000000015 /* AudioToolbox.framework in Frameworks */,
+				300000000000000000000016 /* AVFoundation.framework in Frameworks */,
+				300000000000000000000017 /* CoreGraphics.framework in Frameworks */,
+				300000000000000000000018 /* CoreMotion.framework in Frameworks */,
+				300000000000000000000019 /* GameController.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		100000000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000002 /* GodOfWar */,
+				100000000000000000000005 /* ThirdParty */,
+				100000000000000000000003 /* Frameworks */,
+				100000000000000000000004 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		100000000000000000000002 /* GodOfWar */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000001 /* AppDelegate.swift */,
+				200000000000000000000002 /* ViewController.swift */,
+				200000000000000000000003 /* GodOfWar-Bridging-Header.h */,
+				200000000000000000000004 /* Info.plist */,
+				200000000000000000000005 /* GodOfWar.entitlements */,
+				200000000000000000000006 /* Assets.xcassets */,
+			);
+			path = GodOfWar;
+			sourceTree = "<group>";
+		};
+		100000000000000000000003 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000008 /* libEGL.xcframework */,
+				200000000000000000000009 /* libGLESv2.xcframework */,
+				200000000000000000000010 /* Metal.framework */,
+				200000000000000000000011 /* QuartzCore.framework */,
+				200000000000000000000012 /* UIKit.framework */,
+				200000000000000000000013 /* Foundation.framework */,
+				200000000000000000000014 /* CoreAudio.framework */,
+				200000000000000000000015 /* AudioToolbox.framework */,
+				200000000000000000000016 /* AVFoundation.framework */,
+				200000000000000000000017 /* CoreGraphics.framework */,
+				200000000000000000000018 /* CoreMotion.framework */,
+				200000000000000000000019 /* GameController.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		100000000000000000000004 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000007 /* GodOfWar.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		100000000000000000000005 /* ThirdParty */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = ThirdParty;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		500000000000000000000001 /* GodOfWar */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 600000000000000000000002 /* Build configuration list for PBXNativeTarget "GodOfWar" */;
+			buildPhases = (
+				400000000000000000000001 /* Sources */,
+				400000000000000000000002 /* Frameworks */,
+				400000000000000000000003 /* Resources */,
+				400000000000000000000004 /* Embed Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = GodOfWar;
+			productName = GodOfWar;
+			productReference = 200000000000000000000007 /* GodOfWar.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		500000000000000000000002 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					500000000000000000000001 /* GodOfWar */ = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = 600000000000000000000001 /* Build configuration list for PBXProject "GodOfWar" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 100000000000000000000001;
+			productRefGroup = 100000000000000000000004 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				500000000000000000000001 /* GodOfWar */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		400000000000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				300000000000000000000003 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		400000000000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				300000000000000000000001 /* AppDelegate.swift in Sources */,
+				300000000000000000000002 /* ViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		700000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ANGLE_DIR = "$(SRCROOT)/ThirdParty/angle";
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++17";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GOW_LIB_DIRS = "$(SRCROOT)/ThirdParty/libs";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LOCALIZATION_PREFS_STRING = en;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		700000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ANGLE_DIR = "$(SRCROOT)/ThirdParty/angle";
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++17";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = s;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GOW_LIB_DIRS = "$(SRCROOT)/ThirdParty/libs";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LOCALIZATION_PREFS_STRING = en;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		700000000000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_CXX_LIBRARY = "libc++";
+				CODE_SIGN_ENTITLEMENTS = "$(SRCROOT)/GodOfWar/GodOfWar.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(ANGLE_DIR)",
+				);
+				INFOPLIST_FILE = "$(SRCROOT)/GodOfWar/Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(GOW_LIB_DIRS)",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lps2EntryRunner",
+					"-lps2_runtime",
+					"-lps2_iop",
+					"-lmpeg2",
+					"-lraylib",
+					"-lSDL2",
+					"-lc++",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "io.github.gow-native.ios";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/GodOfWar/GodOfWar-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		700000000000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_CXX_LIBRARY = "libc++";
+				CODE_SIGN_ENTITLEMENTS = "$(SRCROOT)/GodOfWar/GodOfWar.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(ANGLE_DIR)",
+				);
+				INFOPLIST_FILE = "$(SRCROOT)/GodOfWar/Info.plist";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(GOW_LIB_DIRS)",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lps2EntryRunner",
+					"-lps2_runtime",
+					"-lps2_iop",
+					"-lmpeg2",
+					"-lraylib",
+					"-lSDL2",
+					"-lc++",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "io.github.gow-native.ios";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "$(SRCROOT)/GodOfWar/GodOfWar-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		600000000000000000000001 /* Build configuration list for PBXProject "GodOfWar" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				700000000000000000000001 /* Debug */,
+				700000000000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		600000000000000000000002 /* Build configuration list for PBXNativeTarget "GodOfWar" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				700000000000000000000003 /* Debug */,
+				700000000000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 500000000000000000000002 /* Project object */;
+}

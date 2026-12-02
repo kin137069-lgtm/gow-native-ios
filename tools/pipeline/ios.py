@@ -371,7 +371,7 @@ class Pipeline:
                 raise RuntimeError(f'Swift launcher project is missing: {project}')
             derived = self.build_ios / 'DerivedData'
             libs = [self.find_lib(self.build_ios, name) for name in
-                    ('libps2EntryRunner.a', 'libps2_runtime.a', 'libps2_iop.a', 'libraylib.a')]
+                    ('libps2EntryRunner.a', 'libps2_runtime.a', 'libps2_iop.a', 'libmpeg2.a', 'libraylib.a')]
             sdl2_lib = self.find_lib(self.sdl2_prefix, 'libSDL2.a')
             lib_dirs = sorted({str(p.parent) for p in libs} | {str(sdl2_lib.parent)})
             run(['xcodebuild', '-project', project, '-scheme', 'GodOfWar',

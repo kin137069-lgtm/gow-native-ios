@@ -1,0 +1,3 @@
+# Placeholder: the pipeline either populates this folder with the ANGLE
+# XCFrameworks (libEGL.xcframework + libGLESv2.xcframework) before building,
+# or passes ANGLE_DIR=<dir holding them> to xcodebuild. See README.md.

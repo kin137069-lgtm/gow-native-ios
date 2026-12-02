@@ -1,0 +1,4 @@
+# Placeholder: the pipeline either copies the CMake iOS static libraries
+# here (libps2EntryRunner.a, libps2_runtime.a, libps2_iop.a, libmpeg2.a,
+# libraylib.a, libSDL2.a) before building, or passes
+# GOW_LIB_DIRS="<dirs holding them>" to xcodebuild. See README.md.
