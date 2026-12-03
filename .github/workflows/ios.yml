@@ -79,7 +79,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: GodOfWar-unsigned-ipa
+          # ios.py writes the IPA under the per-game build dir
+          # (data/build-ios/<game>/ipa); the old path missed the <game>
+          # segment, so run 47060503876 "succeeded" with no artifact.
           path: |
-            data/build-ios/ipa/GodOfWar-unsigned.ipa
-            data/build-ios/ipa/manifest.json
+            data/build-ios/gow1/ipa/GodOfWar-unsigned.ipa
+            data/build-ios/gow1/ipa/manifest.json
+          # Fail loudly if the IPA is missing instead of a silent green run.
+          if-no-files-found: error
           retention-days: 7
