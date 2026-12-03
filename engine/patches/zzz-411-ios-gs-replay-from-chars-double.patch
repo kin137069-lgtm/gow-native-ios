@@ -1,0 +1,47 @@
+iOS/ARM64: parse GS replay env numbers with std::strtod, not std::from_chars (zzz-411).
+
+Run 47044574130 was the first full build to reach the ps2EntryRunner unity
+build since the zzz-410 intrinsics fix, and it died in gow_gs_replay.h:44:
+"error: call to deleted function 'from_chars'" on
+std::from_chars(text,end,parsed) with parsed a double. libc++ (Xcode 16.4 /
+iPhoneOS 18.5 SDK) implements std::from_chars only for integral types; the
+floating-point overloads do not exist, so the call resolves to the explicitly
+deleted bool overload. libstdc++ on Linux does implement them, which is why
+the Linux build passed and masked this.
+
+Replace the call with std::strtod and keep the same acceptance rules:
+full-string consumption, no-conversion and ERANGE rejection, finite value,
+and the caller's min/max range. The other from_chars uses in the runtime
+(repetir_gs.cpp) parse uint32_t and are unaffected. <charconv> is now unused
+here; <cerrno> is included for errno/ERANGE.
+
+diff --git a/src/gow_gs_replay.h b/src/gow_gs_replay.h
+index beaab25d6566e0ff28451ff6de79820d561ddbb8..2d618c8a4892abc7c4fb9a647c2437f9c3dae466 100644
+@@ -8,7 +8,7 @@
+ #include "runtime/gs/gs_frontend.h"
+ #include "runtime/gs/gs_threaded_backend.h"
+ #include "runtime/ps2_memory.h"
+-#include <charconv>
++#include <cerrno>
+ #include <chrono>
+ #include <cmath>
+ #include <cstdlib>
+@@ -39,10 +39,14 @@
+         CaptureOptions candidate; error=nullptr;
+         const auto number=[](const char *text,double minimum,double maximum,double &value) {
+             if(!text) return true;
+-            double parsed=0;
+-            const char *end=text+std::strlen(text);
+-            const auto result=std::from_chars(text,end,parsed);
+-            if(result.ec!=std::errc{} || result.ptr!=end || !std::isfinite(parsed) ||
++            // GOW-Port (iOS, zzz-411): libc++ (Xcode) has no floating-point
++            // std::from_chars, so the call resolved to the deleted bool
++            // overload. std::strtod parses the same decimal syntax on every
++            // libc++/libstdc++ target; keep the full-string consumption check.
++            char *end=nullptr;
++            errno=0;
++            const double parsed=std::strtod(text,&end);
++            if(errno==ERANGE || !end || end==text || *end!='\0' || !std::isfinite(parsed) ||
+                parsed<minimum || parsed>maximum) return false;
+             value=parsed; return true;
+         };
