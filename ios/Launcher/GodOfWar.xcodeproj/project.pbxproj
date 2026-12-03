@@ -320,6 +320,10 @@
 					"-lraylib",
 					"-lSDL2",
 					"-lc++",
+					"-framework",
+					"CoreBluetooth",
+					"-framework",
+					"CoreHaptics",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "io.github.gow-native.ios";
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -360,6 +364,10 @@
 					"-lraylib",
 					"-lSDL2",
 					"-lc++",
+					"-framework",
+					"CoreBluetooth",
+					"-framework",
+					"CoreHaptics",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "io.github.gow-native.ios";
 				PRODUCT_NAME = "$(TARGET_NAME)";

@@ -1,0 +1,123 @@
+Link error en el enlace del lanzador iOS: símbolos sin definir (zzz-413).
+
+La ejecución completa 47053916675 (run 38) llegó por primera vez hasta el
+enlace de Xcode del lanzador y falló con `ld: symbol(s) not found for
+architecture arm64`, tres causas distintas:
+
+1. SDL2 pide CoreBluetooth y CoreHaptics (hid.m.o usa CBCentralManager/CBUUID;
+   SDL_mfijoystick.m.o usa CHHaptic*), pero el proyecto Xcode no los enlazaba.
+   Se añaden `-framework CoreBluetooth -framework CoreHaptics` a OTHER_LDFLAGS
+   en Debug y Release (eso va en el proyecto, no en este parche).
+2. El código de escritorio llama a GLFW (glfwSetWindowAttrib/glfwGetCurrentContext
+   en alternarPantallaCompleta, glfwGetKeyName en nombreTecla), pero en iOS
+   raylib va sobre SDL2 y GLFW no está enlazado. Se excluyen esas llamadas en
+   iPhone con el mismo patrón `defined(__APPLE__) && TARGET_OS_IPHONE` que ya
+   usa gs_gl.cpp; en iOS el cambio a completa lo hace raylib y el nombre de
+   tecla cae al código imprimible o a "?" como antes.
+3. `__llvm_profile_write_file` se declara débil en ps2_runtime.cpp para el
+   entrenamiento PGO de escritorio; con ThinLTO en Mach-O la referencia débil
+   se vuelve un símbolo sin definir en el enlace final. En iOS nunca se
+   entrena PGO, así que se excluye en Apple.
+
+diff --git a/PS2Recomp/ps2xRuntime/src/lib/gow_integracion.cpp b/PS2Recomp/ps2xRuntime/src/lib/gow_integracion.cpp
+index 749ccc4..773b697 100644
+--- a/PS2Recomp/ps2xRuntime/src/lib/gow_integracion.cpp
++++ b/PS2Recomp/ps2xRuntime/src/lib/gow_integracion.cpp
+@@ -22,6 +22,9 @@
+ #include "runtime/ps2_perf.h"
+ #include "runtime/gow_ajustes_vivo.h"
+ #include "runtime/gow_mod_patches.h"
++#if defined(__APPLE__)
++#include <TargetConditionals.h>
++#endif
+ #include <chrono>
+ 
+ #include <algorithm>
+@@ -50,7 +53,8 @@
+ void gowTrucosMenuEntrada(bool escCierraJuego);
+ void gowTrucosMenuDibujar();
+ void gowTrucosVBlank(uint8_t *rdram);
+-#if !defined(PLATFORM_VITA) && !defined(__ANDROID__)
++#if !defined(PLATFORM_VITA) && !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IPHONE)
++// GOW-Port (iOS): raylib va sobre SDL2, sin GLFW enlazado.
+ extern "C" void glfwSetWindowAttrib(void *window, int attrib, int value); // GLFW va enlazado dentro de raylib
+ // God-Of-War-Native-Port: raylib's GetWindowHandle() is the native HWND on Windows, not the GLFWwindow* GLFW wants (the
+ // fullscreen start and F11 crashed with an access violation); the main thread's current context is raylib's window.
+@@ -117,7 +121,8 @@
+             previousHeight = GetScreenHeight();
+             const int monitor = GetCurrentMonitor();
+             SetWindowSize(GetMonitorWidth(monitor), GetMonitorHeight(monitor));
+-#if !defined(PLATFORM_VITA) && !defined(__ANDROID__)
++#if !defined(PLATFORM_VITA) && !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IPHONE)
++            // GOW-Port (iOS): sin GLFW en iOS (raylib sobre SDL2); el cambio a completa lo hace raylib.
+             // Sin minimizar al perder el foco (GLFW_AUTO_ICONIFY): con la ventana minimizada el framebuffer mide 0.
+             glfwSetWindowAttrib(glfwGetCurrentContext(), 0x00020006 /* GLFW_AUTO_ICONIFY */, 0 /* GLFW_FALSE */);
+ #endif
+
+diff --git a/PS2Recomp/ps2xRuntime/src/lib/gow_iconos.cpp b/PS2Recomp/ps2xRuntime/src/lib/gow_iconos.cpp
+index 6900f02..9fe0706 100644
+--- a/PS2Recomp/ps2xRuntime/src/lib/gow_iconos.cpp
++++ b/PS2Recomp/ps2xRuntime/src/lib/gow_iconos.cpp
+@@ -5,6 +5,9 @@
+ #include "rlgl.h"
+ #include "runtime/gow_prompt_input.h"
+ #include "runtime/gow_qte_prompt.h"
++#if defined(__APPLE__)
++#include <TargetConditionals.h>
++#endif
+ 
+ #include <algorithm>
+ #include <atomic>
+@@ -27,7 +30,10 @@
+ extern const size_t gowFuenteIconosTam;
+ int tobiichiCodigosAccion(const char *accion, int *codigos, int max);
+ int tobiichiBotonMandoAccion(const char *accion);
++#if !(defined(__APPLE__) && TARGET_OS_IPHONE)
++// GOW-Port (iOS): raylib va sobre SDL2, sin GLFW enlazado.
+ extern "C" const char *glfwGetKeyName(int key, int scancode);
++#endif
+ 
+ namespace
+ {
+@@ -929,6 +935,8 @@
+         if (codigo >= KEY_KP_0 && codigo <= KEY_KP_9)
+             return "NUM" + std::to_string(codigo - KEY_KP_0);
+ 
++#if !(defined(__APPLE__) && TARGET_OS_IPHONE)
++        // GOW-Port (iOS): sin GLFW en iOS; el nombre cae al código imprimible o a "?" de abajo.
+         if (const char *n = glfwGetKeyName(codigo, 0); n && *n)
+         {
+             std::string s(n);
+@@ -942,6 +950,7 @@
+                 s[0] = char(std::toupper(static_cast<unsigned char>(s[0])));
+             return s;
+         }
++#endif
+         if (codigo >= 32 && codigo < 127)
+             return std::string(1, char(codigo));
+         return "?";
+
+diff --git a/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp b/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp
+index 33189d9..a48f0ab 100644
+--- a/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp
++++ b/PS2Recomp/ps2xRuntime/src/lib/ps2_runtime.cpp
+@@ -47,7 +47,9 @@
+ #include <sstream>
+ #include <cstdio>
+ #include <cstdlib>
+-#if defined(__clang__)
++#if defined(__clang__) && !defined(__APPLE__)
++// GOW-Port (iOS): con ThinLTO en Mach-O la referencia débil se vuelve un símbolo sin definir en el enlace;
++// en iOS nunca se entrena PGO, así que el escritor de perfil no se usa.
+ // gow-native-pc: compiler-rt's profile writer, linked only into instrumented (-fprofile-instr-generate) builds
+ extern "C" int __llvm_profile_write_file(void) __attribute__((weak));
+ #endif
+@@ -2789,7 +2791,7 @@
+ 
+         if (WindowShouldClose())
+         {
+-#if defined(__clang__)
++#if defined(__clang__) && !defined(__APPLE__)
+             // gow-native-pc: an instrumented (PGO training) build writes its profile here; the shutdown that follows can
+             // wait on worker threads and never reach the runtime's own exit hook
+             if (&__llvm_profile_write_file != nullptr)
