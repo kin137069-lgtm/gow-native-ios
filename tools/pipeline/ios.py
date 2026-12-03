@@ -371,7 +371,14 @@ class Pipeline:
                 raise RuntimeError(f'Swift launcher project is missing: {project}')
             derived = self.build_ios / 'DerivedData'
             libs = [self.find_lib(self.build_ios, name) for name in
-                    ('libps2EntryRunner.a', 'libps2_runtime.a', 'libps2_iop.a', 'libmpeg2.a', 'libraylib.a')]
+                    ('libps2EntryRunner.a', 'libps2_runtime.a', 'libps2_iop.a', 'libraylib.a')]
+            # CMake target `libmpeg2` emits `liblibmpeg2.a` (lib prefix + target
+            # name), but the launcher links `-lmpeg2`, so stage a copy under the
+            # name the linker expects. (zzz-412)
+            mpeg2 = self.find_lib(self.build_ios, 'liblibmpeg2.a')
+            staged_mpeg2 = self.build_ios / 'libmpeg2.a'
+            shutil.copyfile(mpeg2, staged_mpeg2)
+            libs.append(staged_mpeg2)
             sdl2_lib = self.find_lib(self.sdl2_prefix, 'libSDL2.a')
             lib_dirs = sorted({str(p.parent) for p in libs} | {str(sdl2_lib.parent)})
             run(['xcodebuild', '-project', project, '-scheme', 'GodOfWar',
