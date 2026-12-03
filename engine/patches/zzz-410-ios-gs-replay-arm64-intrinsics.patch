@@ -1,0 +1,54 @@
+iOS/ARM64: guard <xmmintrin.h> in gow_gs_replay.h and gow_overrides.cpp (zzz-410).
+
+Run 47038620594 was the first full build to get a Mac runner since the
+zzz-407 intrinsics fix, and it died in the ps2EntryRunner unity build:
+gow_gs_replay.h:21 includes <xmmintrin.h> unconditionally, and clang on
+arm64 rejects it ("This header is only meant to be used on x86 and x64
+architecture"). gow_overrides.cpp:38 has the same unguarded include and
+would fail next in the same translation unit. Both files use only
+_mm_getcsr(), which sse2neon 1.9.1 provides. Apply the zzz-407 pattern
+here too: MSVC -> <intrin.h>, USE_SSE2NEON -> "sse2neon.h", else the x86
+header. These were the last two unguarded x86-intrinsic includes in the
+iOS build; every other file was already covered by zzz-407 or an
+architecture gate.
+
+diff --git a/src/gow_gs_replay.h b/src/gow_gs_replay.h
+index 8046df8..beaab25 100644
+--- a/src/gow_gs_replay.h
++++ b/src/gow_gs_replay.h
+@@ -18,7 +18,15 @@
+ #include <fstream>
+ #include <mutex>
+ #include <type_traits>
++// GOW-Port (iOS, zzz-410): <xmmintrin.h> does not exist on ARM; use sse2neon
++// (USE_SSE2NEON) there, the same pattern as ps2_memory.h / ps2_runtime.h.
++#if defined(_MSC_VER)
++#include <intrin.h>
++#elif defined(USE_SSE2NEON)
++#include "sse2neon.h"
++#else
+ #include <xmmintrin.h>
++#endif
+ 
+ namespace gow_gs_replay
+ {
+diff --git a/src/gow_overrides.cpp b/src/gow_overrides.cpp
+index 877beee..047c51a 100644
+--- a/src/gow_overrides.cpp
++++ b/src/gow_overrides.cpp
+@@ -35,7 +35,15 @@ void gowDumpBranchRing(const char *why);
+ #include <unordered_map>
+ #include <cctype>
+ #include <cmath>
++// GOW-Port (iOS, zzz-410): <xmmintrin.h> does not exist on ARM; use sse2neon
++// (USE_SSE2NEON) there, the same pattern as ps2_memory.h / ps2_runtime.h.
++#if defined(_MSC_VER)
++#include <intrin.h>
++#elif defined(USE_SSE2NEON)
++#include "sse2neon.h"
++#else
+ #include <xmmintrin.h>
++#endif
+ #include <thread>
+ #include <algorithm>
+ #include <cstdio>
