@@ -337,7 +337,7 @@ class Pipeline:
                 raise RuntimeError(f'VU1 generator wrote {len(programa)} programa*.cpp files (want 13)')
             vu1n_dir = self.vu1_pregenerated / 'vu1n_generado'
             vu1n_dir.mkdir(parents=True, exist_ok=True)
-            self.python('tools/vu1/vu1n_gen.py', vu1n_dir, captures,
+            self.python(self.runtime / self.profile['runtime']['vu1_native_generator'], vu1n_dir, captures,
                         '--heads', str(self.vu1_heads()), '--parts', '6')
             vu1n = sorted(vu1n_dir.glob('vu1n_*.cpp'))
             if len(vu1n) != 12:
